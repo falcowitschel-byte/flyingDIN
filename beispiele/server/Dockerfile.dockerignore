@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+# Nur das Nötige an den Docker-Build schicken (gilt für beispiele/server/Dockerfile).
+*
+!requirements.lock
+!requirements-mcp.lock
+!dokumentensuche
+!beispiele/server/dokumentensuche.toml
+**/__pycache__

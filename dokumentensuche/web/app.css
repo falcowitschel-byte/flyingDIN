@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH */
+:root {
+  --grund: #ffffff; --text: #1d1d1f; --leise: #5f6368; --linie: #d2d2d7; --akzent: #0b5c6b; --flaeche: #f5f5f7;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --grund: #1c1c1e; --text: #f2f2f7; --leise: #aeaeb2; --linie: #3a3a3c; --akzent: #64c4d2; --flaeche: #2c2c2e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--grund); color: var(--text); }
+.kopf, main { max-width: 60rem; margin: 0 auto; padding: 1rem 1.25rem; }
+.kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 1rem; }
+.modus, .stand { color: var(--leise); font-size: .875rem; margin: 0; }
+.suche { display: flex; gap: .5rem; flex-wrap: wrap; }
+.feld { position: relative; flex: 1 1 20rem; }
+input, select, button { font: inherit; color: inherit; background: var(--grund); border: 1px solid var(--linie); border-radius: .5rem; padding: .625rem .75rem; }
+input { width: 100%; }
+button { cursor: pointer; background: var(--flaeche); }
+input:hover, select:hover, button:hover { border-color: var(--leise); }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: none; border-color: var(--akzent); }
+.vorschlaege { position: absolute; z-index: 2; left: 0; right: 0; margin: .25rem 0 0; padding: .25rem 0; list-style: none; background: var(--grund); border: 1px solid var(--linie); border-radius: .5rem; }
+.vorschlaege button { display: block; width: 100%; text-align: left; padding: .375rem .75rem; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 0; }
+.vorschlaege button:hover, .vorschlaege button:focus-visible { border-color: var(--akzent); }
+.vorschlaege .nummer { font-weight: 600; margin-right: .5rem; }
+.treffer { list-style: none; padding: 0; margin: 1rem 0; }
+.treffer > li { padding: .875rem 0; border-bottom: 1px solid var(--linie); }
+.treffer h3 { font-size: 1rem; margin: 0 0 .25rem; }
+.meta, .pfad { color: var(--leise); font-size: .875rem; margin: .125rem 0; overflow-wrap: anywhere; }
+.auszug { margin: .375rem 0; }
+.auszug em { font-style: normal; font-weight: 600; }
+.voraus { display: flex; gap: .375rem; flex-wrap: wrap; padding: 0; margin: .375rem 0; list-style: none; font-size: .8125rem; }
+.voraus li { border: 1px solid var(--linie); border-radius: .375rem; padding: .125rem .5rem; }
+.knopfreihe { display: flex; gap: .5rem; margin-top: .375rem; }
+.knopfreihe button { padding: .25rem .625rem; font-size: .875rem; }
+.alternativen { margin: .5rem 0; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; color: var(--leise); }
+.synonyme li { margin: .375rem 0; }
+.unsichtbar { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

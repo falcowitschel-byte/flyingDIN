@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+[project]
+name = "dokumentensuche"
+version = "0.1.0"
+description = "Lokale Volltextsuche über eigene Ablagen (Normen, Gesetze, Richtlinien, Akten) ohne Internet: Weboberfläche, Kommandozeile, MCP-Server"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "DRITTLIZENZEN.md"]
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Energiefabrik Dresden GmbH", email = "info@energiefabrik-dresden.de" }]
+maintainers = [{ name = "Energiefabrik Dresden GmbH", email = "info@energiefabrik-dresden.de" }]
+keywords = ["Volltextsuche", "Normen", "Dokumente", "MCP", "offline", "tantivy"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Natural Language :: German",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Text Processing :: Indexing",
+]
+# Feste Versionen mit Prüfsummen: requirements.lock (Installation mit --require-hashes)
+dependencies = [
+    "tantivy==0.27.0",
+    "pypdfium2==5.15.2",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp==1.30.0"]
+reranker = ["onnxruntime==1.32.0", "tokenizers==0.23.3", "numpy==2.5.5", "onnx==1.23.2"]
+
+[project.scripts]
+dokumentensuche = "dokumentensuche.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["dokumentensuche"]
+
+[tool.setuptools.package-data]
+dokumentensuche = ["daten/*.txt", "web/*"]
+
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = ["tests/*", "pilot/*", "beispiele/*"]
+relative_files = true

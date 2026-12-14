@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+#
+# Eigene Prüffragen: dokumentensuche pruefen beispiele/fragen.beispiel.toml
+# erwartet: Bezeichnung (DIN 4108-2), Kernnummer (4108), Quelle (D12) oder ein Teil des Dateipfads.
+# Ergebnis Top1/3/5/10; der vorige Lauf wird als „vorher“ daneben gezeigt (vor und nach Synonymen, KI-Begriffen …).
+
+[[frage]]
+text = "Mindestwärmeschutz Wärmebrücken"
+erwartet = ["DIN 4108-2"]
+
+[[frage]]
+text = "Tauwasser Glaser-Verfahren"
+erwartet = ["DIN 4108-3"]
+
+[[frage]]
+text = "Förderung Einzelmaßnahmen Richtlinie"
+erwartet = ["BEG EM", "Richtlinie BEG EM"]
+
+[[frage]]
+text = "Heizlast Musterstraße"
+erwartet = ["BV-26-001"]
+sammlung = "projekte"

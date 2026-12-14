@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+#
+# Vorlage für ~/.dokumentensuche/dokumentensuche.toml (Windows: %USERPROFILE%\.dokumentensuche\).
+# Nötig ist nur eine Sammlung mit name und pfade. Alles andere hat Vorgaben und kann wegbleiben.
+# Platzhalter <…> ersetzen. Pfade unter Windows mit / oder doppeltem \\ schreiben.
+
+[[sammlung]]
+name = "wissen"
+pfade = ["<Ordner, der durchsucht werden soll>"]
+# klasse = "privat"                     # nur ein Etikett zum Filtern: privat oder oeffentlich
+# klassen = { "<Unterordner/Gesetze>" = "oeffentlich" }
+# ausschluss_ordner = ["<Unterordner, der nicht durchsucht wird>"]
+# korrekturen = "<CSV mit Korrekturen der Normerkennung, siehe README>"
+# ki = "lokal"                          # aus, lokal (nur KI auf diesem Rechner) oder online
+# ki_bestaetigt = false                 # bei online: Hinweis gelesen, Text darf den Rechner verlassen
+
+# Weitere Sammlungen, z. B. Akten mit einer Projektliste:
+# [[sammlung]]
+# name = "projekte"
+# pfade = ["<Projektordner>"]
+# [sammlung.aktenverzeichnis]           # eine Zeile je Akte, Zuordnung über die Ordnerspalte
+# datei = "<Projektliste.csv>"
+# ordner_spalte = "Ordnerpfad"
+# nummer_spalte = "<Spalte mit der Aktennummer>"
+# felder = ["<Spalte>", "<Spalte>"]
+# trennzeichen = ";"
+
+# Paperless-ngx als Quelle:
+# [[sammlung]]
+# name = "archiv"
+# art = "paperless"
+# url = "http://127.0.0.1:8000"
+# token_datei = "<Datei mit dem Paperless-Token, außerhalb des Programmordners>"
+
+# Bausteine ein- und ausschalten. Was aus ist, wird nicht berechnet und nicht geladen.
+# [bausteine]
+# normen = true               # Normen und Regelwerke erkennen: Nummer, Ausgabe, Stand
+# verknuepfungen = true       # Ausgaben, Beiblätter, Verweise, Vorausschau
+# vervollstaendigung = true   # Nummern beim Tippen ergänzen
+# leistungsmodus = true       # Modus nach Netzteil und Speicher; false = immer sparsam
+# synonyme = true             # Synonymgruppen bei der Suche
+# reranker = true             # Nachsortierung, nur wenn installiert (`dokumentensuche zusatz reranker`)
+# ocr = false                 # Scans mit Tesseract lesen, nur wenn installiert
+# ki = true                   # eigene KI, nur wenn unten ki_url gesetzt ist
+
+# [allgemein]
+# max_datei_mb = 64           # größere Dateien nur über Namen und Ordner findbar
+# max_zeichen = 400000        # Text je Datei höchstens so viele Zeichen
+# abschnitt_zeichen = 1500    # Länge der Suchabschnitte
+# pruefen_minuten = 10        # Oberfläche prüft so oft auf neue oder geänderte Dateien
+# synonyme = "<Datei mit eigenen Synonymen, je Zeile: Begriff; Begriff; …>"
+# reranker_ordner = "<Ordner mit model.onnx und tokenizer.json>"
+# teilwoerter = "<eigene Teilwortliste, erzeugt mit werkzeuge/teilwoerter.py>"   # danach aufbauen --neu
+# synchronisierte_ordner = ["~/Nextcloud"]   # Hinweis, wenn Datenordner oder Schlüssel dort liegen
+# synchron_bestaetigt = false                # Hinweis gelesen (alternativ `aufbauen --ja`)
+
+# Eigene KI (aus, solange ki_url fehlt). Siehe README „Eigene KI einbinden“.
+# ki_url = "http://127.0.0.1:11434/v1"            # Ollama; LM Studio: http://127.0.0.1:1234/v1
+# ki_modell = "<Modellname, z. B. qwen3:4b>"
+# ki_api = "auto"                                 # openai, anthropic oder auto (nach Adresse)
+# ki_schluessel_variable = "DOKUMENTENSUCHE_KI_SCHLUESSEL"   # Name der Umgebungsvariable mit dem Schlüssel
+# ki_schluessel_datei = "<Datei außerhalb des Programmordners>"
+# ki_parameter = { think = false }
+# ki_begriffe = true          # KI-Begriffe beim nächsten Neubau übernehmen
+# ki_anfragen_online = false  # eigene Suchanfragen auch an eine Online-KI (Suchvorschläge, Synonyme)
+# suchprotokoll = false       # schwache Suchanfragen lokal merken (für Synonymvorschläge)
+
+# Weboberfläche und MCP über HTTP. Vorgabe: nur dieser Rechner.
+# [server]
+# adresse = "127.0.0.1"       # z. B. "0.0.0.0" für Zugriff aus dem Netz oder aus einem Container
+# hosts = []                  # erlaubte Host-Namen bei anderer Adresse, z. B. ["suche.lan"]; leer = jeder
+# web_port = 8765
+# mcp_port = 8766
+# Zugriffstoken: Umgebungsvariable DOKUMENTENSUCHE_TOKEN
+
+# Eigene Nummernmuster zusätzlich zu BV-JJ-NNN, G-NNN, P-NNN, JJJJ-MM-NNN, Normen und Aktenzeichen
+# [nummern.muster]
+# Vertrag = 'V-\d{4}'

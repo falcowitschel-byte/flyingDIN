@@ -1,0 +1,3 @@
+# Kern (Python 3.12): nur Index und PDF. Versionen fest, gleich der Normensuche (14.12.2026).
+tantivy==0.27.0
+pypdfium2==5.15.2

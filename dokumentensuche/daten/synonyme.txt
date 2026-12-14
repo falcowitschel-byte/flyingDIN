@@ -1,0 +1,37 @@
+# Gleichbedeutende Begriffe, eine Gruppe je Zeile, mit ; getrennt (Alltag/Praxis -> Fachsprache).
+# Gilt in beide Richtungen. Eigene Gruppen über [allgemein] synonyme = "datei" ergänzen.
+u-wert ; wärmedurchgangskoeffizient
+psi-wert ; längenbezogener wärmedurchgangskoeffizient
+g-wert ; gesamtenergiedurchlassgrad
+blower-door ; differenzdruckverfahren ; luftdichtheitsmessung
+heizkörper ; radiatoren ; raumheizkörper
+jaz ; jahresarbeitszahl
+cop ; leistungszahl
+scop ; jahreszeitbedingte leistungszahl
+wärmeübertrager ; wärmeaustauscher ; wärmetauscher
+wrg ; wärmerückgewinnung
+trinkwassererwärmung ; brauchwarmwasser ; warmwasserbereitung
+trinkwarmwasser ; brauchwarmwasser ; warmwasser
+brennwertkessel ; brennwertgerät ; kondensationskessel
+gas-brennwertkessel ; heizkessel für gasförmige brennstoffe
+ölbrenner ; ölzerstäubungsbrenner
+fußbodenheizung ; flächenheizung ; fußbodenheizsystem
+rlt-anlage ; raumlufttechnische anlage
+lüftungsanlage ; raumlufttechnische anlage ; lüftungssystem
+schimmel ; schimmelpilz ; schimmelwachstum
+tauwasser ; kondensat ; feuchtekondensation
+mindestdicke ; mindestwerkstoffdicke
+metallbleche ; metall
+fugendichtstoff ; fugendichtstoffen ; dichtstoff
+thermografie ; thermographie ; infrarot
+ökobilanz ; lebenszyklusanalyse ; umweltproduktdeklaration
+rohrdimensionierung ; rohrdurchmesser ; rohrweitenberechnung
+legionellen ; legionella
+luftwechsel ; luftwechselrate
+wärmepumpe ; wärmepumpen
+bodenplatte ; erdreich
+rückfluss ; rückfließen ; sicherungseinrichtung
+dachdeckung ; dachdeckungen ; metall-dachdeckung
+innendämmung ; innendämmsystem ; innenseitige wärmedämmung
+wärmeverlust ; transmissionswärmeverlust
+vorlauftemperatur ; auslegungstemperatur ; vorlauf

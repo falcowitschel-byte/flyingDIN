@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+# Dateien, die ins Repository dürfen (Muster je Pfadteil, * passt nicht über /). Prüfen mit
+# python werkzeuge/dateien_pruefen.py (nutzt git ls-files).
+.gitignore
+.github/dependabot.yml
+.github/workflows/*.yml
+LICENSE
+README.md
+CHANGELOG.md
+DRITTLIZENZEN.md
+RELEASE-PRUEFUNG.md
+pyproject.toml
+anforderungen*.txt
+requirements*.lock
+install.sh
+install.ps1
+start-*.sh
+start-*.cmd
+dokumentensuche.beispiel.toml
+dokumentensuche/*.py
+dokumentensuche/daten/synonyme.txt
+dokumentensuche/daten/teilwoerter.txt
+dokumentensuche/web/index.html
+dokumentensuche/web/app.js
+dokumentensuche/web/app.css
+dokumentensuche/web/favicon.svg
+beispiele/fragen.beispiel.toml
+beispiele/server/Dockerfile
+beispiele/server/Dockerfile.dockerignore
+beispiele/server/compose.yaml
+beispiele/server/dokumentensuche.toml
+tests/*.py
+tests/daten/zerlegung_gold.json
+werkzeuge/*.py
+werkzeuge/erlaubte_dateien.txt

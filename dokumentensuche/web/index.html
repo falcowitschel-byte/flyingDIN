@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH -->
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lokale Dokumentensuche ohne Internet">
+  <title>Dokumentensuche</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="kopf">
+    <h1>Dokumentensuche</h1>
+    <p id="modus" class="modus" aria-live="polite"></p>
+  </header>
+  <main>
+    <form id="suche" class="suche" role="search" autocomplete="off">
+      <label for="eingabe" class="unsichtbar">Suchbegriffe oder Nummer</label>
+      <div class="feld">
+        <input id="eingabe" name="q" type="search" placeholder="Begriffe oder Nummer, z. B. BV 25 04 oder DIN 4108"
+               aria-controls="vorschlaege" maxlength="400">
+        <ul id="vorschlaege" class="vorschlaege" aria-label="Vorschläge" hidden></ul>
+      </div>
+      <label for="sammlung" class="unsichtbar">Sammlung</label>
+      <select id="sammlung" name="sammlung"><option value="">Alle Sammlungen</option></select>
+      <button type="submit">Suchen</button>
+    </form>
+    <p id="stand" class="stand" aria-live="polite"></p>
+    <section id="alternativen" class="alternativen" hidden aria-label="Weitere Suchvorschläge"></section>
+    <ol id="treffer" class="treffer"></ol>
+    <section id="synonyme" class="synonyme" hidden aria-label="Synonymvorschläge">
+      <h2>Synonymvorschläge der KI</h2>
+      <ul id="synonymliste"></ul>
+    </section>
+  </main>
+</body>
+</html>

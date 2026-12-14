@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+# Konfiguration für das Container-Beispiel: Dokumente unter /dokumente, Index unter /daten.
+[[sammlung]]
+name = "dokumente"
+pfade = ["/dokumente"]
+
+[server]
+adresse = "0.0.0.0"          # im Container nötig; nach außen begrenzt compose.yaml auf 127.0.0.1
+hosts = ["localhost", "127.0.0.1"]   # Host-Namen, unter denen die Suche aufgerufen wird
+
+[bausteine]
+leistungsmodus = false       # im Container fest sparsam (keine Netzteil-Erkennung)

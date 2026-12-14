@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
+#
+# Beispiel: Weboberfläche und MCP über HTTP in Containern. Start im Programmordner:
+#   export DOKUMENTE=/pfad/zu/den/dokumenten
+#   docker compose -f beispiele/server/compose.yaml build
+#   docker compose -f beispiele/server/compose.yaml run --rm web python -m dokumentensuche aufbauen
+#   docker compose -f beispiele/server/compose.yaml up -d
+# Die Ports hängen nur an 127.0.0.1 des Hosts, außen und innen mit derselben Nummer (die Host-Prüfung erwartet
+# localhost:8765 bzw. 127.0.0.1:8766). Wer andere Ports oder Namen nutzt, trägt sie unter [server] hosts ein.
+# Wer die Suche im Netz anbietet, setzt DOKUMENTENSUCHE_TOKEN.
+x-dokumentensuche: &gemeinsam
+  build: { context: ../.., dockerfile: beispiele/server/Dockerfile }
+  image: dokumentensuche:0.1.0
+  environment:
+    DOKUMENTENSUCHE_TOKEN: ${DOKUMENTENSUCHE_TOKEN:-}
+  volumes:
+    - ${DOKUMENTE:?Ordner mit Dokumenten angeben}:/dokumente:ro
+    - daten:/daten
+    # Eigene Konfiguration statt der eingebauten (Datei muss für alle lesbar sein):
+    # - ./meine.toml:/konfig/dokumentensuche.toml:ro
+  read_only: true
+  tmpfs: [/tmp]
+  mem_limit: 1g
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+services:
+  web:
+    <<: *gemeinsam
+    ports: ["127.0.0.1:8765:8765"]
+  mcp:
+    <<: *gemeinsam
+    command: ["python", "-m", "dokumentensuche", "mcp", "--http"]
+    ports: ["127.0.0.1:8766:8766"]
+volumes:
+  daten:

@@ -1,0 +1,21 @@
+# Nicht ausliefern: interne Planung, Messprotokolle und Pilotkonfiguration (enthalten interne Pfade und Daten)
+KONZEPT.md
+STATUS.md
+AENDERUNGEN.md
+pilot/
+# Erzeugtes, Umgebungen
+dist/
+wheelhouse/
+.venv/
+*.pyc
+__pycache__/
+.coverage
+coverage.xml
+htmlcov/
+.scannerwork/
+# Nie ausliefern: Ergebnisse eigener KI und Daten
+profile_ki.jsonl
+*.jsonl
+*.token
+*.key
+.env
