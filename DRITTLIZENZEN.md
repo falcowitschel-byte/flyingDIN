@@ -8,7 +8,7 @@ Wheelhouse des Releases); jede Wheel bringt ihre eigenen Lizenztexte mit (`*.dis
 
 Stand: 19.12.2026, erzeugt mit `werkzeuge/drittlizenzen.py` aus den Metadaten einer Installation mit allen
 Bausteinen (`requirements.lock`, `requirements-mcp.lock`, `requirements-reranker.lock`, `requirements-semantik.lock`;
-Linux, Python 3.12). Unter
+Linux, Python 3.14; unter Python 3.12 dieselben Pakete und Versionen). Unter
 Windows kommen `pywin32` (PSF-2.0) und `colorama` (BSD-3-Clause) hinzu.
 
 Welche Pakete zu welchem Baustein gehören:

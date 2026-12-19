@@ -2,17 +2,21 @@
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 [project]
 name = "dokumentensuche"
-version = "0.2.7"
+version = "0.2.8"
 description = "Lokale Suche über eigene Ablagen (Normen, Gesetze, Richtlinien, Akten) ohne Internet, mit optionaler Bedeutungssuche: Weboberfläche, Kommandozeile, MCP-Server"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE", "DRITTLIZENZEN.md"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 authors = [{ name = "Energiefabrik Dresden GmbH", email = "info@energiefabrik-dresden.de" }]
 maintainers = [{ name = "Energiefabrik Dresden GmbH", email = "info@energiefabrik-dresden.de" }]
 keywords = ["Volltextsuche", "Normen", "Dokumente", "MCP", "offline", "tantivy"]
 classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Natural Language :: German",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
@@ -28,6 +32,12 @@ dependencies = [
 mcp = ["mcp==1.30.0"]
 reranker = ["onnxruntime==1.32.0", "tokenizers==0.23.3", "numpy==2.5.5", "onnx==1.23.2"]
 semantik = ["onnxruntime==1.32.0", "tokenizers==0.23.3", "numpy==2.5.5", "onnx==1.23.2"]
+
+[project.urls]
+Homepage = "https://github.com/falcowitschel-byte/flyingKI"
+Source = "https://github.com/falcowitschel-byte/flyingKI"
+Issues = "https://github.com/falcowitschel-byte/flyingKI/issues"
+Changelog = "https://github.com/falcowitschel-byte/flyingKI/blob/main/CHANGELOG.md"
 
 [project.scripts]
 dokumentensuche = "dokumentensuche.cli:main"

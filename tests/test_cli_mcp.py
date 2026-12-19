@@ -28,7 +28,7 @@ class TestCli(unittest.TestCase):
         cls.o = hilfe.Ordner()
         hilfe.normsammlung(cls.o)
         hilfe.projekte(cls.o)
-        cls.pfad = cls.o.datei("k.toml", hilfe.KONFIG.replace("@", str(cls.o.wurzel)))
+        cls.pfad = cls.o.datei("k.toml", hilfe.KONFIG.replace("@", cls.o.toml))
         cls.umgebung = mock.patch.dict(os.environ, {"DOKUMENTENSUCHE_HOME": str(cls.o.daten)})
         cls.umgebung.start()
 
@@ -110,6 +110,11 @@ class TestMcp(unittest.TestCase):
         finally:
             o.aufraeumen()
 
+    def test_vorladen(self):
+        from dokumentensuche import mcp_server
+        mcp_server.vorladen()
+        self.assertIn("pypdfium2", sys.modules)
+
     def test_stdio(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -145,7 +150,7 @@ class TestMcp(unittest.TestCase):
                         self.assertIn("Tabelle 3", await text("lesen", {"quelle": q, "seite": 3}))
                         self.assertTrue(json.loads(await text("verknuepfung", {"quelle": q})))
                         self.assertTrue(json.loads(await text("status", {}))["dokumente"])
-            asyncio.run(ablauf())
+            asyncio.run(asyncio.wait_for(ablauf(), 180))  # hängt der Server, schlägt der Test fehl statt zu warten
         finally:
             o.aufraeumen()
 

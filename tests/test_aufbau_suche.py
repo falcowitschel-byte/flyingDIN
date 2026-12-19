@@ -106,9 +106,10 @@ class TestSuche(unittest.TestCase):
         self.assertEqual(s["dokumente"] if "dokumente" in s else 1, s.get("dokumente", 1))
         self.assertGreater(s["abschnitte_im_index"], 10)
         self.assertGreater(s["register"], 5)
-        self.assertEqual(stat.S_IMODE(os.stat(self.k.datenordner).st_mode), 0o700)
-        for stand in Path(self.k.datenordner).glob("stand-*"):
-            self.assertEqual(stat.S_IMODE(os.stat(stand).st_mode), 0o700)
+        if os.name != "nt":  # Windows kennt keine Unix-Rechte (Schutz dort über das Benutzerprofil)
+            self.assertEqual(stat.S_IMODE(os.stat(self.k.datenordner).st_mode), 0o700)
+            for stand in Path(self.k.datenordner).glob("stand-*"):
+                self.assertEqual(stat.S_IMODE(os.stat(stand).st_mode), 0o700)
         self.assertNotIn("betrieb", s)
 
     def test_status_betrieb(self):
@@ -149,7 +150,7 @@ class TestNachfuehren(unittest.TestCase):
                          (1, 1, 1, 0, False))
         self.assertEqual(lauf["sammlungen"], [s.name for s in self.k.sammlungen])
         self.assertEqual(aufbau.aktueller_stand(self.k.datenordner).name, stand_vorher, "im selben Stand")
-        self.assertEqual(self.d.suchen("Zuluftventilator")["treffer"][0]["pfad"].split("/")[-1],
+        self.assertEqual(Path(self.d.suchen("Zuluftventilator")["treffer"][0]["pfad"]).name,
                          "Neue Verordnung.txt")
         self.assertTrue(self.d.suchen("Leckageortung")["treffer"])
         self.assertFalse(any(t["pfad"].endswith("4108-3_2018-10.pdf")

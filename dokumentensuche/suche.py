@@ -6,6 +6,7 @@ Jede Antwort trägt modus und hinweis (Leistungsmodus) sowie stand (fehlender od
 „Datenbank vorbereiten …“).
 """
 import json
+import os
 import re
 import threading
 import time
@@ -251,8 +252,10 @@ class Dienst:
             if not ordner or not any(m.get("endung") == "akte" and m.get("pfad") == ordner
                                      for m in self.netz.dok.values()):
                 continue
+            # Pfade sind native Pfade: unter Windows mit \\ getrennt
+            unter = (ordner + os.sep, ordner + "/")
             inhalt = _passende_zuerst([m["pfad"] for m in self.netz.dok.values() if m.get("endung") != "akte"
-                                       and (m.get("pfad") or "").startswith(ordner + "/")],
+                                       and (m.get("pfad") or "").startswith(unter)],
                                       ordner, idx.suchterme(text.replace(nummer, " ")))
             return {"nummer": eintrag.nummer, "klartext": eintrag.klartext, "ordner": ordner,
                     "anzahl_dateien": len(inhalt), "dateien": [p[len(ordner) + 1:] for p in inhalt[:dateien]]}

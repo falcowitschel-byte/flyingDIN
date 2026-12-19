@@ -99,7 +99,7 @@ class TestSchwelleUndLang(unittest.TestCase):
         self.assertEqual(self.b.kopfzeile({"bezeichnung": "UStAE"}, 3, "1.2. Titel"), "UStAE › 1.2. Titel › Seite 3")
         k, _ = hilfe.alles(self.o, "[allgemein]\nbedeutung_kapitel = true\n")
         self.assertTrue(k.bedeutung_kapitel)
-        info = json.loads((aktueller_stand(k.datenordner) / "bedeutung" / "info.json").read_text())
+        info = json.loads((aktueller_stand(k.datenordner) / "bedeutung" / "info.json").read_text(encoding="utf-8"))
         self.assertEqual(info["kopf"], self.b.KOPF_KAPITEL)
 
 

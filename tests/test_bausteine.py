@@ -205,7 +205,7 @@ class TestSynchronOrdner(unittest.TestCase):
         self.daten.mkdir(parents=True)
 
     def konfig(self, allgemein="", umgebung=None):
-        text = allgemein + f'\n[[sammlung]]\nname = "a"\npfade = ["{self.o.wurzel}"]\n'
+        text = allgemein + f'\n[[sammlung]]\nname = "a"\npfade = ["{hilfe.toml(self.o.wurzel)}"]\n'
         return konfig_modul.aus_text(text, self.daten, umgebung={} if umgebung is None else umgebung)
 
     def test_vorgabe_ohne_sperre(self):
@@ -216,15 +216,15 @@ class TestSynchronOrdner(unittest.TestCase):
     def test_hinweis_aus_umgebung_und_konfig(self):
         k = self.konfig(umgebung={konfig_modul.SYNCHRON_VARIABLE: str(self.sync)})
         self.assertEqual(len(k.synchron_hinweise()), 1)
-        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{self.sync}"]\n'
-                        f'ki_schluessel_datei = "{self.sync / "k.txt"}"')
+        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{hilfe.toml(self.sync)}"]\n'
+                        f'ki_schluessel_datei = "{hilfe.toml(self.sync / "k.txt")}"')
         self.assertEqual(len(k.synchron_hinweise()), 2)
         self.assertFalse(k.synchron_ok())
-        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{self.sync}"]\nsynchron_bestaetigt = true')
+        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{hilfe.toml(self.sync)}"]\nsynchron_bestaetigt = true')
         self.assertTrue(k.synchron_ok())
 
     def test_bestaetigung_beim_aufbau(self):
-        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{self.sync}"]')
+        k = self.konfig(f'[allgemein]\nsynchronisierte_ordner = ["{hilfe.toml(self.sync)}"]')
         aufbau = types.SimpleNamespace(befehl="aufbauen", ja=False)
         fehler = io.StringIO()
         with contextlib.redirect_stderr(fehler):

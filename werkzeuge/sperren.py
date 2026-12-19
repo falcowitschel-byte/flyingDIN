@@ -1,19 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
-"""Sperrdateien mit sha256 aller passenden Wheels (Python 3.12: Windows x64, Linux manylinux, macOS) erzeugen.
+"""Sperrdateien mit sha256 aller passenden Wheels (Python 3.12 bis 3.14: Windows x64, Linux manylinux, macOS) erzeugen.
 
 Aufruf (braucht Internet, liest nur öffentliche Paketdaten von pypi.org):
     python3 werkzeuge/sperren.py anforderungen.txt requirements.lock
     python3 werkzeuge/sperren.py anforderungen-mcp.txt requirements-mcp.lock
     python3 werkzeuge/sperren.py anforderungen-reranker.txt requirements-reranker.lock
+    python3 werkzeuge/sperren.py anforderungen-semantik.txt requirements-semantik.lock
 """
 import json
 import sys
 import urllib.request
 from pathlib import Path
 
-PYTHON = ("cp312", "py3", "py2.py3", "cp38", "cp39", "cp310", "cp311")
-ABI = ("none", "abi3", "cp312")
+PYTHON = ("cp312", "cp313", "cp314", "py3", "py2.py3", "cp38", "cp39", "cp310", "cp311")
+ABI = ("none", "abi3", "cp312", "cp313", "cp314")
 
 
 def zeilen(datei):

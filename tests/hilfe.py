@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 """Synthetische Testdaten: kleine PDF, DOCX, XLSX, PPTX, EML ohne fremde Bibliotheken. Keine echten Inhalte."""
+import io
 import os
 import shutil
 import sys
@@ -105,13 +106,12 @@ def pptx(folien):
 
 
 def _zip(dateien):
-    puffer = Path(tempfile.mkstemp(suffix=".zip")[1])
+    """ZIP im Speicher (eine Temp-Datei bliebe unter Windows offen und ließe sich nicht löschen)."""
+    puffer = io.BytesIO()
     with zipfile.ZipFile(puffer, "w") as z:
         for name, inhalt in dateien.items():
             z.writestr(name, inhalt)
-    daten = puffer.read_bytes()
-    puffer.unlink()
-    return daten
+    return puffer.getvalue()
 
 
 def eml(betreff, text, html=False, anhang=None, datum="Mon, 07 Dec 2026 10:00:00 +0100"):
@@ -124,6 +124,11 @@ def eml(betreff, text, html=False, anhang=None, datum="Mon, 07 Dec 2026 10:00:00
     if anhang:
         m.add_attachment(b"x", maintype="application", subtype="octet-stream", filename=anhang)
     return m.as_bytes()
+
+
+def toml(pfad):
+    """Pfad für einen TOML-String in "…": \\ verdoppeln (Windows-Pfade wie C:\\Users wären sonst ein Escape)."""
+    return str(pfad).replace("\\", "\\\\")
 
 
 class Ordner:
@@ -139,9 +144,14 @@ class Ordner:
         pfad.write_bytes(inhalt if isinstance(inhalt, bytes) else inhalt.encode("utf-8"))
         return pfad
 
+    @property
+    def toml(self):
+        """Wurzel für TOML-Text in "…" (siehe toml())."""
+        return toml(self.wurzel)
+
     def konfig(self, text, name="dokumentensuche.toml"):
         from dokumentensuche import konfig
-        pfad = self.datei(name, text.replace("@", str(self.wurzel)))
+        pfad = self.datei(name, text.replace("@", self.toml))
         return konfig.laden(pfad, {"DOKUMENTENSUCHE_HOME": str(self.daten)})
 
     def aufraeumen(self):

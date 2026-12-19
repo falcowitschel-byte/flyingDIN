@@ -15,7 +15,7 @@ from dokumentensuche import leistung
 def _schreiben(wurzel, rel, text):
     pfad = Path(wurzel) / rel
     pfad.parent.mkdir(parents=True, exist_ok=True)
-    pfad.write_text(text)
+    pfad.write_text(text, encoding="utf-8")
 
 
 class TestLinux(unittest.TestCase):

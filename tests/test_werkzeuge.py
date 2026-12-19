@@ -88,14 +88,29 @@ class TestWheelhouse(unittest.TestCase):
             with zipfile.ZipFile(archiv) as z:
                 namen = sorted(Path(n).name for n in z.namelist())
             summe = (Path(tmp) / f"{archiv.name}.sha256").read_text(encoding="utf-8")
-        self.assertTrue(archiv.name.endswith("-windows-mcp-reranker.zip"))
+        self.assertTrue(archiv.name.endswith("-windows-cp314-mcp-reranker.zip"))
         self.assertEqual(len(befehle), 4, "drei Sperrdateien laden, dann eine Probeinstallation")
         self.assertIn("requirements-mcp.lock", namen)
         self.assertTrue(summe.endswith(f"  {archiv.name}\n"))
         probe = befehle[-1]
         for schalter in ("--dry-run", "--no-index", "--require-hashes", "win_amd64"):
             self.assertIn(schalter, probe)
+        self.assertEqual(probe[probe.index("--python-version") + 1], "3.14")
         self.assertEqual(probe.count("-r"), 3)
+
+    def test_bauen_python_fassung(self):
+        befehle = []
+
+        def pip(befehl, check):
+            befehle.append(befehl)
+            if "download" in befehl:
+                Path(befehl[befehl.index("-d") + 1]).mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            archiv = wheelhouse.bauen(tmp, "linux", (), pip, python="3.12")
+            self.assertTrue(archiv.name.endswith("-linux-cp312.zip"))
+            with self.assertRaises(ValueError):
+                wheelhouse.bauen(tmp, "linux", (), pip, python="3.11")
+        self.assertTrue(all(b[b.index("--python-version") + 1] == "3.12" for b in befehle))
 
 
 if __name__ == "__main__":

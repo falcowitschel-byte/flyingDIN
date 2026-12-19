@@ -2,6 +2,39 @@
 <!-- SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH -->
 # Änderungen
 
+## 0.2.8 – 19.12.2026
+
+Das Projekt heißt jetzt flyingKI: <https://github.com/falcowitschel-byte/flyingKI> (die alten Adressen leiten weiter).
+Paketname und Befehl bleiben `dokumentensuche`.
+
+Python 3.14:
+
+- Unterstützt werden Python 3.12 bis 3.14, empfohlen ist 3.14. Getestet werden 3.12 und 3.14; 3.13 ist erlaubt
+  (dieselben Pakete), aber nicht eigens geprüft. `install.sh` und `install.ps1` nehmen die
+  neueste passende Fassung (Vorgabe über `PYTHON`) und lehnen eine Wheelhouse-Datei für eine andere Fassung mit
+  Hinweis ab.
+- Die Sperrdateien enthalten die Prüfsummen für Python 3.12 bis 3.14 (gleiche Paketversionen). Die Wheelhouse-Dateien
+  des Releases gibt es für 3.14 (`-cp314`) und 3.12 (`-cp312`); `werkzeuge/wheelhouse.py --python`.
+- Docker-Beispiel auf `python:3.14-slim`.
+- Tests laufen bei jedem Push unter Linux und Windows mit Python 3.12 und 3.14, dazu eine Probeinstallation mit
+  `install.sh` bzw. `install.ps1`.
+
+Windows:
+
+- Die Prüfung, ob ein anderer Aufbau läuft, schickte unter Windows Strg+C an die eigene Prozessgruppe
+  (`os.kill(pid, 0)`, Signal 0 ist dort `CTRL_C_EVENT`). Jetzt über `OpenProcess`/`GetExitCodeProcess`.
+- Ein Windows-Pfad mit `\` in doppelten Anführungszeichen in der `dokumentensuche.toml` führt zu einer verständlichen
+  Meldung (Pfad mit `/` oder in einfachen Anführungszeichen schreiben) statt „Invalid hex value“.
+- Unterordner in `klassen` und `ausschluss_ordner` dürfen auch mit `\` geschrieben werden.
+- Bedeutungsvektoren: Das Nachführen schlug unter Windows fehl, solange Suche oder Weboberfläche die Vektordateien
+  geöffnet hatten (Dateien im Speicher abgebildet lassen sich dort nicht ersetzen). Jeder Stand schreibt jetzt neue
+  Dateien (Generation in `info.json`), alte werden entfernt, sobald sie frei sind. Bestehende Ablagen bleiben lesbar.
+- Bei einer Aktennummer war die Dateiliste der Akte unter Windows leer (Pfadvergleich nur mit `/`).
+- Der MCP-Server über stdio hing unter Windows beim ersten Suchaufruf: numpy und onnxruntime wurden erst dann
+  geladen, während der Lesefaden auf stdin wartete. Die Erweiterungsmodule werden jetzt vor dem Start geladen.
+- Tests unter Windows: Pfade in Test-Konfigurationen mit `/`, Test-ZIPs im Speicher statt in offenen Temp-Dateien,
+  Dateinamen über `Path(...).name`.
+
 ## 0.2.7 – 19.12.2026
 
 Das Projekt heißt jetzt flyingAI (bisher flyingDIN). Paketname und Befehl bleiben `dokumentensuche`.

@@ -3,6 +3,7 @@
 """MCP-Server mit den Werkzeugen suchen, vervollstaendigen, lesen, verknuepfung und status, nur lesend.
 Paket mcp 1.30.0 (FastMCP). Über stdio (Vorgabe) oder streamable HTTP (`dokumentensuche mcp --http`) für Agenten
 auf einem Server oder in einem Container: Adresse, erlaubte Hosts und Token wie bei der Weboberfläche (zugang.py)."""
+import contextlib
 import json
 import re
 from pathlib import PurePath
@@ -11,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import zugang
+from . import bedeutung, zugang
 from .suche import Dienst
 
 ANWEISUNG = (
@@ -166,9 +167,19 @@ def mit_token(app, token):
     return pruefen
 
 
+def vorladen():
+    """Erweiterungsmodule vor der stdio-Schleife laden. Unter Windows bleibt das Laden einer DLL (numpy,
+    onnxruntime, pdfium) hängen, solange der Lesefaden von MCP synchron auf stdin wartet: die Laufzeit der DLL
+    fragt beim Start die Standard-Handles ab und wartet auf das laufende ReadFile."""
+    bedeutung.verfuegbar()
+    with contextlib.suppress(ImportError):
+        import pypdfium2  # noqa: F401
+
+
 def starten(konfig, http=False, port=None):  # pragma: no cover - stdio im Test als Unterprozess, HTTP mit mit_token()
     app = bauen(konfig, port)
     if not http:
+        vorladen()
         app.run(transport="stdio")
         return
     import uvicorn

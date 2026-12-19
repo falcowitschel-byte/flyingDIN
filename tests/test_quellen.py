@@ -60,7 +60,7 @@ class TestPaperless(unittest.TestCase):
 name = "archiv"
 art = "paperless"
 url = "http://127.0.0.1:{self.httpd.server_address[1]}"
-token_datei = "{token}"
+token_datei = "{hilfe.toml(token)}"
 ''')
 
     def tearDown(self):

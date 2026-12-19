@@ -95,7 +95,7 @@ class TestLokal(Basis):
             self.assertTrue(nutzer.startswith("<<<DOKUMENT") and nutzer.endswith("DOKUMENT>>>"))
             self.assertFalse(a["body"]["think"])
             self.assertNotIn("DIN 4108-3", nutzer.split("\n")[1], "keine Norm aus abgeschalteter Sammlung")
-        zeilen = [json.loads(z) for z in (Path(k.datenordner) / "ki" / "begriffe.jsonl").read_text().splitlines()]
+        zeilen = [json.loads(z) for z in (Path(k.datenordner) / "ki" / "begriffe.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(zeilen[0]["begriffe"], ["Mindestdämmung Altbau", "Kältebrücke"])
         self.assertEqual(ki.begriffe(k, melden=lambda t: None)["fertig"], 0, "fortsetzbar: nichts doppelt")
         self.assertIn("neue KI-Begriffe", d.stand()["hinweis"])
@@ -171,7 +171,7 @@ class TestLokal(Basis):
 
     def test_schluessel_nur_aus_datei_oder_umgebung(self):
         datei = self.o.datei("geheim/schluessel", "sk-test\n")
-        k, _ = self.aufbauen(f'ki_url = "{self.url}"\nki_schluessel_datei = "{datei}"')
+        k, _ = self.aufbauen(f'ki_url = "{self.url}"\nki_schluessel_datei = "{hilfe.toml(datei)}"')
         ki.fragen(k, "a", "b")
         self.assertEqual(Attrappe.anfragen[-1]["auth"], "Bearer sk-test")
 

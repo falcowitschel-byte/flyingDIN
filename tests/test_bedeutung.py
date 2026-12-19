@@ -10,6 +10,7 @@ import threading
 import unittest
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import hilfe
 
@@ -67,7 +68,7 @@ class TestBedeutung(unittest.TestCase):
         k, d = hilfe.alles(self.o)
         self.assertTrue(d.laden())
         stand = aktueller_stand(k.datenordner)
-        info = json.loads((stand / "bedeutung" / "info.json").read_text())
+        info = json.loads((stand / "bedeutung" / "info.json").read_text(encoding="utf-8"))
         self.assertEqual(info["modell"], "ersatz-1")
         self.assertEqual(info["anzahl"], d.index.anzahl())
         self.assertTrue(info["kopf"])
@@ -96,6 +97,38 @@ class TestBedeutung(unittest.TestCase):
         d2 = Dienst(k)
         self.assertTrue(d2.laden())
         self.assertEqual(d2.ablage.anzahl, d2.index.anzahl())
+
+    def test_generationen_und_geoeffnete_dateien(self):
+        """Jede Nachführung schreibt neue Dateien; nicht löschbare alte (Windows: noch geöffnet) bleiben bis später."""
+        from dokumentensuche.aufbau import Aufbau, aktueller_stand
+        k, d = hilfe.alles(self.o)
+        ordner = aktueller_stand(k.datenordner) / self.b.ORDNER
+        erste = json.loads((ordner / self.b.INFO).read_text(encoding="utf-8"))["generation"]
+        self.assertTrue(all((ordner / n).exists() for n in self.b.dateien(erste)))
+        self.assertTrue(d.suchen("Isolierung")["treffer"])  # Ablage geladen, Vektordatei offen (memmap)
+        echt = Path.unlink
+
+        def gesperrt(pfad, *argumente, **schalter):
+            if pfad.name in self.b.dateien(erste):
+                raise PermissionError(32, "Datei wird verwendet")
+            return echt(pfad, *argumente, **schalter)
+
+        def aendern(text, zeit):
+            self.o.datei("recht/Merkblatt Luftdichtheit.pdf", hilfe.pdf([f"Merkblatt\n{text}"]))
+            os.utime(self.o.wurzel / "recht/Merkblatt Luftdichtheit.pdf", (zeit, zeit))
+        aendern("Luftdichtheit neu", 2_000_000_000)
+        with mock.patch.object(Path, "unlink", gesperrt):
+            z = Aufbau(k, melden=lambda _t: None).ausfuehren()
+        self.assertEqual(z["bedeutung"]["dokumente"], 1)
+        zweite = json.loads((ordner / self.b.INFO).read_text(encoding="utf-8"))["generation"]
+        self.assertEqual(zweite, erste + 1)
+        self.assertTrue((ordner / self.b.dateien(erste)[0]).exists(), "geöffnete alte Datei bleibt")
+        self.assertTrue(d.suchen("Isolierung")["treffer"], "Dienst lädt die neue Generation")
+        d.schliessen()  # gibt die geöffneten Vektordateien frei (unter Windows sonst weiter gesperrt)
+        aendern("Luftdichtheit dritte Fassung", 2_000_000_100)
+        Aufbau(k, melden=lambda _t: None).ausfuehren()
+        reste = sorted(p.name for p in ordner.iterdir() if p.name != self.b.INFO)
+        self.assertEqual(reste, sorted(self.b.dateien(zweite + 1)), "alte Generationen beim nächsten Mal gelöscht")
 
     def test_abgeschaltet(self):
         from dokumentensuche.aufbau import aktueller_stand

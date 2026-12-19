@@ -32,15 +32,50 @@ class Belegt(RuntimeError):
 
 
 def _lebt(pid):
+    """Läuft der Prozess noch? Unter Windows nie os.kill(pid, 0): Signal 0 ist dort Strg+C an die Prozessgruppe."""
+    if os.name == "nt":  # pragma: no cover - nur Windows (Logik in _lebt_windows getestet)
+        return _lebt_windows(pid, *_kernel32())
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:  # pragma: no cover - fremder Prozess
         return True
-    except OSError:  # pragma: no cover - Windows: kein Signal 0
+    except OSError:  # pragma: no cover - unbekannter Fehler: lieber belegt
         return True
     return True
+
+
+ZUGRIFF_VERWEIGERT, NOCH_AKTIV, NUR_ABFRAGEN = 5, 259, 0x1000  # Windows: ERROR_ACCESS_DENIED, STILL_ACTIVE, Rechte
+
+
+def _kernel32():  # pragma: no cover - nur Windows
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k.GetExitCodeProcess.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k, ctypes.get_last_error
+
+
+def _lebt_windows(pid, kernel32, letzter_fehler):
+    """OpenProcess + GetExitCodeProcess: läuft, solange der Rückgabewert STILL_ACTIVE ist."""
+    import ctypes
+    if not 0 < pid <= 0xFFFFFFFF:
+        return False
+    griff = kernel32.OpenProcess(NUR_ABFRAGEN, False, pid)
+    if not griff:
+        return letzter_fehler() == ZUGRIFF_VERWEIGERT  # Prozess eines anderen Benutzers läuft
+    try:
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(griff, ctypes.byref(code)):
+            return True
+        return code.value == NOCH_AKTIV
+    finally:
+        kernel32.CloseHandle(griff)
 
 
 class Sperre:

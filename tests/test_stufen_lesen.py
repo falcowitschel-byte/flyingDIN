@@ -42,14 +42,14 @@ class TestStufen(unittest.TestCase):
     def test_konfig_stufe(self):
         with tempfile.TemporaryDirectory() as tmp:
             text = '[[sammlung]]\nname = "a"\npfade = ["{}"]\n[allgemein]\nstufe = "{}"\n'
-            k = konfig.aus_text(text.format(tmp, "Laptop"), Path(tmp), "", {})
+            k = konfig.aus_text(text.format(hilfe.toml(tmp), "Laptop"), Path(tmp), "", {})
             self.assertEqual(k.stufe, "laptop")
             with mock.patch.dict(os.environ, {"DOKUMENTENSUCHE_MODUS": ""}):
                 leistung.einstellen(k)
                 self.assertEqual(leistung.modus(neu=True)["stufe"], "laptop")
                 self.assertIn("[allgemein] stufe", leistung.modus()["hinweis"])
                 leistung.festlegen("")
-            falsch = text.format(tmp, "turbo")
+            falsch = text.format(hilfe.toml(tmp), "turbo")
             with self.assertRaises(konfig.KonfigFehler):
                 konfig.aus_text(falsch, Path(tmp), "", {})
 
@@ -57,7 +57,7 @@ class TestStufen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as w:
             def schreiben(rel, inhalt):
                 (Path(w) / rel).parent.mkdir(parents=True, exist_ok=True)
-                (Path(w) / rel).write_text(inhalt)
+                (Path(w) / rel).write_text(inhalt, encoding="utf-8")
             schreiben("proc/meminfo", "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\n")
             self.assertEqual(leistung.werte_linux(w, befehl=lambda a: None)["gesamt_mb"], 15625)
             schreiben("proc/self/cgroup", "0::/x\n")

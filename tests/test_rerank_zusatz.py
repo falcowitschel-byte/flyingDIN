@@ -131,7 +131,7 @@ class TestZusatz(unittest.TestCase):
         ziel = self.o.wurzel / "klein"
         behalten = zusatz.kuerzen(voll, ziel, ["wärme schutz", "norm"], melden=lambda t: None)
         self.assertLess(behalten, wortzahl)
-        klein = json.loads((ziel / "tokenizer.json").read_text())
+        klein = json.loads((ziel / "tokenizer.json").read_text(encoding="utf-8"))
         self.assertNotIn("▁ungenutzt", [s for s, _ in klein["model"]["vocab"]])
         import onnx
         tabelle = [t for t in onnx.load(str(ziel / "model.onnx")).graph.initializer

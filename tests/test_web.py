@@ -89,7 +89,9 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/lesen?quelle=D9999")[0], 400)
 
     def test_xss_bleibt_text(self):
-        self.o.datei("recht/<img src=x onerror=alert(1)>.txt", "<script>alert(1)</script> Spezialbegriff")
+        # < und > sind in Windows-Dateinamen verboten; dort ein Name mit ' und &
+        name = "x' onmouseover='alert(1)&amp;.txt" if os.name == "nt" else "<img src=x onerror=alert(1)>.txt"
+        self.o.datei(f"recht/{name}", "<script>alert(1)</script> Spezialbegriff")
         from dokumentensuche.aufbau import Aufbau
         Aufbau(self.k).ausfuehren()
         _, r, kopf = self.anfrage("GET", "/api/suchen?q=Spezialbegriff")

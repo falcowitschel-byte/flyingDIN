@@ -3,10 +3,10 @@
 """Wheelhouse für die Installation ohne Internet erzeugen (Release-Artefakt, nicht im Repository).
 
 Aufruf auf einem Rechner mit Internet:
-    python3 werkzeuge/wheelhouse.py dist linux       # manylinux x86_64, Python 3.12
-    python3 werkzeuge/wheelhouse.py dist windows     # win_amd64, Python 3.12
+    python3 werkzeuge/wheelhouse.py dist linux                  # manylinux x86_64, Python 3.14
+    python3 werkzeuge/wheelhouse.py dist windows --python 3.12  # win_amd64, Python 3.12
     python3 werkzeuge/wheelhouse.py dist linux [--mcp] [--reranker] [--semantik]
-Ergebnis: dist/dokumentensuche-<version>-wheelhouse-<plattform>[-mcp][-reranker][-semantik].zip und .sha256.
+Ergebnis: dist/dokumentensuche-<version>-wheelhouse-<plattform>-cp3xx[-mcp][-reranker][-semantik].zip und .sha256.
 Jede Datei wird gegen requirements*.lock geprüft (pip --require-hashes). Danach löst eine Probeinstallation ohne
 Netz (pip --dry-run --no-index) alle Abhängigkeiten aus dem Wheelhouse auf; fehlt eine in den Sperrdateien, bricht
 der Bau ab.
@@ -43,6 +43,7 @@ def gilt(marker, umgebung):
 
 EXTRAS = ("mcp", "reranker", "semantik")  # optionale Bausteine mit eigener Sperrdatei
 GLEICH = {"semantik": "reranker"}  # gleiche Pakete: Sperrdatei nur einmal auflösen
+PYTHON = ("3.12", "3.13", "3.14")  # unterstützte Fassungen (pyproject.toml requires-python)
 
 
 def auswahl(sperrdatei, umgebung):
@@ -64,13 +65,16 @@ def version():
     return re.search(r'__version__ = "([^"]+)"', text).group(1)
 
 
-def bauen(ziel, plattform, extras=(), ausfuehren=subprocess.run):
+def bauen(ziel, plattform, extras=(), ausfuehren=subprocess.run, python=PYTHON[-1]):
+    if python not in PYTHON:
+        raise ValueError(f"Python {python} nicht unterstützt ({', '.join(PYTHON)})")
     p = PLATTFORMEN[plattform]
     extras = [e for e in EXTRAS if e in extras]
-    name = f"dokumentensuche-{version()}-wheelhouse-{plattform}" + "".join(f"-{e}" for e in extras)
+    cp = "cp" + python.replace(".", "")
+    name = f"dokumentensuche-{version()}-wheelhouse-{plattform}-{cp}" + "".join(f"-{e}" for e in extras)
     ziel = Path(ziel)
     ziel.mkdir(parents=True, exist_ok=True)
-    ziel_python = ["--only-binary=:all:", "--python-version", "3.12", "--implementation", "cp",
+    ziel_python = ["--only-binary=:all:", "--python-version", python, "--implementation", "cp",
                    *[a for t in p["tags"] for a in ("--platform", t)]]
     with tempfile.TemporaryDirectory() as tmp:
         ordner = Path(tmp) / name
@@ -104,10 +108,11 @@ def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("ziel")
     a.add_argument("plattform", choices=sorted(PLATTFORMEN))
+    a.add_argument("--python", choices=PYTHON, default=PYTHON[-1], help="Python-Fassung der Wheels")
     for e in EXTRAS:
         a.add_argument(f"--{e}", action="store_true", help=f"Baustein {e} beilegen")
     args = a.parse_args(argv)
-    print(bauen(args.ziel, args.plattform, [e for e in EXTRAS if getattr(args, e)]))
+    print(bauen(args.ziel, args.plattform, [e for e in EXTRAS if getattr(args, e)], python=args.python))
 
 
 if __name__ == "__main__":

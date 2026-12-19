@@ -14,6 +14,7 @@ Endpunkt (bedeutung_url) liegen in bedeutung-netz/, die des lokalen Modells in b
 nutzt die Suche den Endpunkt in den Stufen aus bedeutung_url_stufen und fällt bei einem Ausfall auf das lokale Modell
 zurück (siehe suche.py).
 """
+import contextlib
 import json
 import os
 import time
@@ -28,6 +29,24 @@ MODELL, TOKENIZER, EINSTELLUNG = "model.onnx", "tokenizer.json", "bedeutung.json
 ORDNER = "bedeutung"
 ORDNER_NETZ = "bedeutung-netz"  # Vektoren vom Endpunkt (bedeutung_url)
 VEKTOREN, MASSE, SCHLUESSEL, INFO = "vektoren.i8", "masse.f4", "schluessel.i4", "info.json"
+
+
+def dateien(generation=0):
+    """Namen der drei Datendateien einer Generation. Jede Nachführung schreibt neue Dateien und schaltet über info.json
+    um: Windows kann geöffnete Dateien (memmap eines laufenden Servers) nicht ersetzen. Generation 0 = bis 0.2.7."""
+    if not generation:
+        return VEKTOREN, MASSE, SCHLUESSEL
+    return tuple(f"{Path(n).stem}-{generation}{Path(n).suffix}" for n in (VEKTOREN, MASSE, SCHLUESSEL))
+
+
+def _alte_entfernen(ordner, generation):
+    """Dateien anderer Generationen löschen; noch geöffnete (Windows) bleiben bis zum nächsten Mal."""
+    gueltig = set(dateien(generation))
+    for name in (VEKTOREN, MASSE, SCHLUESSEL):
+        for datei in Path(ordner).glob(f"{Path(name).stem}*{Path(name).suffix}"):
+            if datei.name not in gueltig:
+                with contextlib.suppress(OSError):
+                    datei.unlink()
 BLOCK = 32768  # Zeilen je Rechenblock (float32: 32768 × 384 × 4 B = 48 MB); große Modelle weniger, siehe _block
 BLOCK_BYTES = 64 * 2**20
 KOPF_ZEICHEN = 160
@@ -195,9 +214,10 @@ class Ablage:
         self.anzahl = int(self.info.get("anzahl", 0))
         dim = int(self.info.get("dim", 0))
         if self.anzahl and dim:
-            self.v = np.memmap(self.ordner / VEKTOREN, dtype=np.int8, mode="r", shape=(self.anzahl, dim))
-            self.masse = np.fromfile(self.ordner / MASSE, dtype=np.float32, count=self.anzahl)
-            self.schluessel = np.fromfile(self.ordner / SCHLUESSEL, dtype=np.int32,
+            vektoren, masse, schluessel = dateien(int(self.info.get("generation", 0)))
+            self.v = np.memmap(self.ordner / vektoren, dtype=np.int8, mode="r", shape=(self.anzahl, dim))
+            self.masse = np.fromfile(self.ordner / masse, dtype=np.float32, count=self.anzahl)
+            self.schluessel = np.fromfile(self.ordner / schluessel, dtype=np.int32,
                                           count=2 * self.anzahl).reshape(self.anzahl, 2)
         else:
             self.anzahl = 0
@@ -351,11 +371,15 @@ def aktualisieren(stand, index, dokumente, rechner, melden=print, kopf=True, pak
         _einbetten(schreiber, neu, index, dokumente, kopf, melden, bruecke)
     finally:
         schreiber.schliessen()
+    generation = int(alt.info.get("generation", 0)) + 1
     del alt
-    for tmp, ziel in zip(schreiber.tmp, (VEKTOREN, MASSE, SCHLUESSEL)):
+    for tmp, ziel in zip(schreiber.tmp, dateien(generation)):
         os.replace(tmp, ordner / ziel)
     info = {"modell": rechner.name, "kopf": kopf, "dim": schreiber.dim, "anzahl": schreiber.anzahl,
-            "dokumente": {str(nr): zeit[nr] for nr in zeit}, "stand": time.time()}
-    (ordner / INFO).write_text(json.dumps(info), encoding="utf-8")
+            "dokumente": {str(nr): zeit[nr] for nr in zeit}, "stand": time.time(), "generation": generation}
+    neu_info = ordner / (INFO + ".neu")
+    neu_info.write_text(json.dumps(info), encoding="utf-8")
+    os.replace(neu_info, ordner / INFO)
+    _alte_entfernen(ordner, generation)
     return {"eingebettet": schreiber.zahl, "dokumente": len(neu), "vektoren": schreiber.anzahl,
             "sekunden": round(time.time() - t0, 1), "mb": _groesse_mb(schreiber.anzahl, schreiber.dim)}

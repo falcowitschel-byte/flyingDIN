@@ -282,6 +282,11 @@ def _gewicht(wert, wo):
     return zahl
 
 
+def _unterordner(ordner):
+    """Unterordner relativ zur Sammlung, immer mit / (unter Windows auch mit \\ geschrieben)."""
+    return str(ordner).replace("\\", "/").strip("/")
+
+
 def _sammlung(roh, nr, muster=()):
     name = str(roh.get("name") or "").strip()
     art = roh.get("art", "ordner")
@@ -289,7 +294,7 @@ def _sammlung(roh, nr, muster=()):
         raise KonfigFehler(f"Sammlung {nr}: name fehlt oder enthält Sonderzeichen")
     if art not in ARTEN:
         raise KonfigFehler(f"Sammlung {name}: art muss {', '.join(ARTEN)} sein")
-    klassen = {str(k).strip("/"): v for k, v in (roh.get("klassen") or {}).items()}
+    klassen = {_unterordner(k): v for k, v in (roh.get("klassen") or {}).items()}
     if any(k not in KLASSEN for k in [roh.get("klasse", "privat"), *klassen.values()]):
         raise KonfigFehler(f"Sammlung {name}: klasse muss privat oder oeffentlich sein")
     pfade = [str(Path(p).expanduser()) for p in roh.get("pfade", [])]
@@ -297,7 +302,7 @@ def _sammlung(roh, nr, muster=()):
     _art_pruefen(roh, name, art, pfade, token)
     korrekturen = str(Path(roh["korrekturen"]).expanduser()) if roh.get("korrekturen") else ""
     return Sammlung(name=name, art=art, pfade=pfade, klasse=roh.get("klasse", "privat"), klassen=klassen,
-                    ausschluss_ordner=[str(o).strip("/") for o in roh.get("ausschluss_ordner", [])],
+                    ausschluss_ordner=[_unterordner(o) for o in roh.get("ausschluss_ordner", [])],
                     ausschluss_muster=[*muster, *(str(m).lower() for m in roh.get("ausschluss_muster", []))],
                     aktenverzeichnis=_akten(roh.get("aktenverzeichnis"), name),
                     korrekturen=korrekturen,
@@ -399,7 +404,11 @@ def schluessel_pruefen(roh):
 
 
 def aus_text(text, ordner, quelle="", umgebung=None):
-    roh = tomllib.loads(text)
+    try:
+        roh = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as fehler:
+        raise KonfigFehler(f"{quelle or 'Konfiguration'}: {fehler}. Windows-Pfade mit / schreiben "
+                           "(\"C:/Ordner\") oder in einfache Anführungszeichen setzen ('C:\\Ordner').") from fehler
     allgemein = roh.get("allgemein", {})
     muster = [str(m).lower() for m in allgemein.get("ausschluss_muster", [])]
     sammlungen = [_sammlung(s, i, muster) for i, s in enumerate(roh.get("sammlung", []), 1)]

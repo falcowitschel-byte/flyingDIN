@@ -7,7 +7,8 @@ läuft auf dem eigenen Rechner und braucht kein Internet. Entstanden ist es für
 Merkblättern und Projektakten. Wer mag, kann es frei nutzen, ändern und weitergeben.
 
 Das ist ein privates Hobbyprojekt. Es gibt keine Gewähr und keine zugesagte Unterstützung. Fehlerberichte und
-Verbesserungen sind trotzdem willkommen. Das Projekt heißt flyingAI, das Programm darin `dokumentensuche`.
+Verbesserungen sind trotzdem willkommen. Das Projekt heißt flyingKI
+(<https://github.com/falcowitschel-byte/flyingKI>), das Programm darin `dokumentensuche`.
 
 Die Dokumentensuche ist ein Baukasten. Der Kern sucht in Ordnern. Alles Weitere lässt sich einzeln dazunehmen
 oder abschalten, zum Beispiel Normenerkennung, Texterkennung für Scans, ein MCP-Server für KI-Assistenten oder eine
@@ -19,19 +20,22 @@ Bedeutungssuche) über ähnlichen Inhalt.
 
 ## Schnellstart für Einsteiger
 
-Voraussetzung ist Python 3.12 (Windows: von python.org, beim Installieren „Add to PATH“ anhaken).
+Voraussetzung ist Python 3.14; 3.12 geht auch, 3.13 ist erlaubt, aber nicht eigens getestet (Windows: von
+python.org, beim Installieren „Add to PATH“ anhaken). Die Installation nimmt die neueste passende Fassung.
 
 1. Diesen Ordner entpacken und darin die Installation starten.
    - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File install.ps1`
    - Linux und macOS: `./install.sh`
 
    Ohne Internet geht es mit der Wheelhouse-Datei aus dem Release, die als Pfad angehängt wird, zum Beispiel
-   `./install.sh dokumentensuche-0.2.7-wheelhouse-linux.zip`. Für den MCP-Server, die Nachsortierung oder die
+   `./install.sh dokumentensuche-0.2.8-wheelhouse-linux-cp314.zip`. Die Datei muss zur Python-Fassung passen
+   (`-cp314` für Python 3.14, `-cp312` für 3.12); sonst bricht die Installation mit einem Hinweis ab. Für den MCP-Server, die Nachsortierung oder die
    Bedeutungssuche die Datei mit `-mcp`, `-reranker` bzw. `-semantik` nehmen und `--mcp`, `--reranker` bzw.
    `--semantik` anhängen. Für mehrere Bausteine die Wheels der Dateien in einen gemeinsamen Ordner legen und den
    Ordner angeben.
 2. Die Datei `dokumentensuche.toml` im Ordner `.dokumentensuche` des Benutzerverzeichnisses öffnen und unter
-   `pfade` den Ordner eintragen, der durchsucht werden soll.
+   `pfade` den Ordner eintragen, der durchsucht werden soll. Unter Windows den Pfad mit `/` schreiben
+   (`"C:/Users/Name/Dokumente"`) oder in einfache Anführungszeichen setzen (`'C:\Users\Name\Dokumente'`).
 3. Den Index aufbauen: `dokumentensuche aufbauen` (Windows:
    `%LOCALAPPDATA%\dokumentensuche\venv\Scripts\python -m dokumentensuche aufbauen`). Der erste Lauf liest alle
    Dateien und dauert je nach Menge Minuten bis Stunden. Danach liest er nur noch neue und geänderte Dateien.
@@ -327,7 +331,7 @@ Alltagssprache, die dieser Abschnitt beantwortet. Nur Begriffe und Fragen, keine
 | | |
 |---|---|
 | Betriebssystem | Windows 10/11 x64 oder Linux x86_64; macOS mit Internetinstallation (nicht getestet) |
-| Python | 3.12 (64 Bit) |
+| Python | 3.14 (64 Bit) empfohlen, 3.12 getestet, 3.13 erlaubt; Release-Wheelhouses für 3.14 (`-cp314`) und 3.12 (`-cp312`) |
 | Arbeitsspeicher | Suche rund 40–150 MB, mit Bedeutungssuche rund 250 MB, mit Reranker rund 450 MB; Aufbau unter 300 MB im sparsamen und unter 750 MB im starken Modus |
 | Festplatte | Programm: Kern rund 40 MB, mit MCP rund 80 MB, Reranker oder Bedeutungssuche zusätzlich rund 200 MB, dazu je Modell 30–70 MB (gekürzt und auf int8 umgerechnet); der ungerundete Reranker für die Stufen pc und max (`model_genau.onnx`) zusätzlich rund 125 MB. Index: zum Beispiel 175 MB für 626 Norm-PDF oder 290 MB für 22 650 Projektdateien |
 
@@ -460,8 +464,9 @@ den eingestellten Sammlungen.
   „gültig“. Vor fachlichen Aussagen die Seite im Original lesen.
 - Tabellen und Formeln werden als Text gelesen; Spaltenbezüge können verloren gehen.
 - Ein Index je Rechner; mehrere Nutzer teilen ihn nicht gleichzeitig.
-- Windows ist vorbereitet (Wheelhouse, `install.ps1`, Startskripte, Leistungsmodus über die Windows-API), aber
-  bisher nur mit vorgetäuschten Systemwerten getestet.
+- Windows: Die Tests und eine Probeinstallation mit `install.ps1` laufen bei jedem Push unter Windows Server
+  (GitHub Actions, Python 3.12 und 3.14). Der Leistungsmodus über die Windows-API ist nur mit vorgetäuschten
+  Systemwerten getestet, ein Dauerbetrieb auf einem Windows-Arbeitsplatz noch nicht.
 
 ## Rechtliches
 

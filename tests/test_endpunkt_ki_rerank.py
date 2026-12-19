@@ -149,8 +149,8 @@ class TestEndpunktMitRueckfall(_MitAttrappen, unittest.TestCase):
         k, d = hilfe.alles(self.o, '[allgemein]\nbedeutung_url = "http://127.0.0.1:9/v1"\nbedeutung_modell = "x"\n'
                                    'bedeutung_url_stufen = ["akku"]\n')
         stand = aktueller_stand(k.datenordner)
-        self.assertEqual(json.loads((stand / "bedeutung" / "info.json").read_text())["modell"], "ersatz-1")
-        self.assertEqual(json.loads((stand / "bedeutung-netz" / "info.json").read_text())["modell"], "netz-1")
+        self.assertEqual(json.loads((stand / "bedeutung" / "info.json").read_text(encoding="utf-8"))["modell"], "ersatz-1")
+        self.assertEqual(json.loads((stand / "bedeutung-netz" / "info.json").read_text(encoding="utf-8"))["modell"], "netz-1")
         r = d.suchen("Isolierung")
         self.assertEqual(r["bedeutung_quelle"], "netz-1")
         self.assertIn("DIN 4108", r["treffer"][0]["bezeichnung"])
