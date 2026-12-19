@@ -32,7 +32,7 @@ class TestOcr(unittest.TestCase):
         self.assertEqual(neu.fehler, "Text per Texterkennung")
         with mock.patch.object(ocr, "tesseract", side_effect=lambda bild: "x" * 30):
             gekuerzt = ocr.pdf_erkennen(p, 40)
-        self.assertIn("gekürzt", gekuerzt.fehler)
+        self.assertEqual(gekuerzt.gekuerzt, "nach Seite 2 von 2")
 
     def test_textpdf_bleibt(self):
         p = self.o.datei("text.pdf", hilfe.pdf(["Genug Text " * 20]))

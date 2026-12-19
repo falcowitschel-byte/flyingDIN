@@ -3,6 +3,9 @@
 """Tantivy-Index: ein Eintrag je Abschnitt (etwa 1 500 Zeichen, bei PDF mit Seite), vorzerlegt mit der deutschen
 Zerlegung. Abfragen wie die Normensuche (P/normen/flex.py): je Suchbegriff ein Platz mit Synonymen über alle Felder,
 60-%-Regel, Phrasen- und Titelbonus, danach Gewichte für Stand, Dokumentart und Inhaltsverzeichnis.
+
+Ab 0.2.7 legt ein neuer Index zusätzlich das Feld fragenbruecke an (fragenbruecke.py). Ältere Indizes ohne dieses Feld
+bleiben lesbar und werden weiter nachgeführt; erst eine Fragenbrücke verlangt dort einen Neubau.
 """
 import json
 import math
@@ -12,6 +15,7 @@ from pathlib import Path
 import tantivy
 
 from . import zerlegung
+from .fragenbruecke import FELD as BRUECKE
 from .zerlegung import stamm, woerter, woerter_mit_lage, zerlegen
 
 SCHEMA_VERSION = "3"
@@ -24,6 +28,20 @@ ZAHLEN = ("datum", "seite", "abschnitt")
 STOPP = frozenset("""der die das den dem des ein eine einer eines einem einen und oder zu zum zur im in am an auf aus
 bei mit nach von vom für über unter um wie was wer wo wann welche welcher welches welchen wird werden wurde ist sind
 sein hat haben habe muss müssen kann können soll sollen darf man ich wir es sich ob nicht auch als bzw sowie""".split())
+# Fragewörter und Du-Form stehen in Fragen, aber kaum in Fachtexten; als Suchbegriff machten sie die 60-%-Regel für
+# ausformulierte Fragen in Alltagssprache fast unerfüllbar (gemessen 19.12.2026)
+FRAGEWOERTER = frozenset("""du dir dich dein deine deinen deinem deiner deines bevor dass damit wenn dann warum woran
+worauf wodurch womit wofür woraus inwieweit inwiefern dabei dazu dafür diese dieser dieses diesen diesem""".split())
+GRUNDWOERTER = STOPP
+STOPP = GRUNDWOERTER | FRAGEWOERTER
+
+
+def fragewoerter_weglassen(an=True):
+    """Baustein fragewoerter: an = Fragewörter und Du-Form zählen nicht als Suchbegriff. Wirkt nur auf die Abfrage,
+    der Index bleibt gleich."""
+    global STOPP
+    STOPP = GRUNDWOERTER | FRAGEWOERTER if an else GRUNDWOERTER
+BRUECKE_ART = "stamm"
 VERWEIS = re.compile(r"Tabelle\s+[A-Z]?\.?\d{1,4}|Gleichung\s+\(?\d{1,4}\)?|Bild\s+\d{1,4}"
                      r"|\b\d{1,4}(?:\.\d{1,4}){1,6}\b", re.I)
 TITEL_BOOST = 1.0
@@ -31,6 +49,7 @@ NUMMER_BOOST = 8.0
 STAND_GEWICHT = {"ersetzt": 0.8}
 ART_GEWICHT = {"Beiblatt": 0.85, "Fachbeitrag": 0.85}
 VERZEICHNIS_GEWICHT = 0.2
+LANG_BEGRIFFE = 12  # längere Eingaben (eingefügte Absätze) auf die seltensten Begriffe kürzen
 
 
 def synonyme_laden(*dateien, gruppen=()):
@@ -54,10 +73,13 @@ def synonyme_laden(*dateien, gruppen=()):
 VORGABE_SYNONYME = Path(zerlegung.__file__).resolve().parent / "daten" / "synonyme.txt"
 
 
-def schema():
+def schema(fragenbruecke=True):
+    """Schema eines neuen Index; fragenbruecke=False entspricht dem Format bis 0.1.1."""
     b = tantivy.SchemaBuilder()
     for f in TEXTFELDER:
         b.add_text_field(f, tokenizer_name="raw", index_option="position")
+    if fragenbruecke:
+        b.add_text_field(BRUECKE, tokenizer_name="raw", index_option="position")
     for f in STICHWORT:
         b.add_text_field(f, tokenizer_name="raw", index_option="basic")
     for f in ZAHLEN:
@@ -66,18 +88,37 @@ def schema():
     return b.build()
 
 
+def hat_feld(schema_, feld):
+    """Kennt das Schema dieses Feld? (Indizes bis 0.1.1 haben kein Feld fragenbruecke.)"""
+    try:
+        tantivy.Query.term_query(schema_, feld, "x")
+    except ValueError:
+        return False
+    return True
+
+
+def oeffnen(ordner, neu_mit_bruecke=True):
+    """Vorhandenen Index mit seinem eigenen Schema öffnen, sonst neu anlegen."""
+    if (Path(ordner) / "meta.json").exists():
+        return tantivy.Index.open(str(ordner))
+    return tantivy.Index(schema(neu_mit_bruecke), path=str(ordner), reuse=True)
+
+
 def _vortokenisiert(text, art):
     tokens = [tantivy.Token(t, pos, 0, 0) for t, pos in zerlegen(text or "", art)]
     return tantivy.PreTokenizedString("", tokens)
 
 
-def dokument(werte):
-    """werte: text, bezeichnung, titel, pfad, profil, Stichwortfelder, Zahlen und daten (gespeichert)."""
+def dokument(werte, bruecke=False):
+    """werte: text, bezeichnung, titel, pfad, profil, Stichwortfelder, Zahlen und daten (gespeichert).
+    bruecke: Index hat das Feld fragenbruecke (Inhalt aus werte["fragenbruecke"], sonst leer)."""
     d = tantivy.Document()
     quelle = {"text": "text", "exakt": "text", "zerlegt": "text", "bezeichnung": "bezeichnung", "titel": "titel",
               "titel_zerlegt": "titel", "pfad": "pfad", "profil": "profil"}
     for feld, (art, _) in TEXTFELDER.items():
         d.add_pre_tokenized_text(feld, _vortokenisiert(werte.get(quelle[feld]), art))
+    if bruecke:
+        d.add_pre_tokenized_text(BRUECKE, _vortokenisiert(werte.get(BRUECKE), BRUECKE_ART))
     for feld in STICHWORT:
         inhalt = werte.get(feld)
         for w in inhalt if isinstance(inhalt, (list, tuple, set)) else [inhalt]:
@@ -109,10 +150,12 @@ def begriffe(text):
 class Abfrage:
     """Baut Tantivy-Abfragen für ein Schema."""
 
-    def __init__(self, index, synonyme=None, gewichte=None):
+    def __init__(self, index, synonyme=None, gewichte=None, bruecke=None):
         self.schema = index.schema
         self.synonyme = synonyme or {}
         self.gewichte = {f: g for f, (_, g) in TEXTFELDER.items()} | (gewichte or {})
+        # Fragenbrücke: {Sammlung: Gewicht}, nur wenn der Index das Feld hat
+        self.bruecke = {n: g for n, g in (bruecke or {}).items() if g > 0} if hat_feld(self.schema, BRUECKE) else {}
 
     def term(self, feld, wert):
         return tantivy.Query.term_query(self.schema, feld, wert)
@@ -121,15 +164,24 @@ class Abfrage:
         return tantivy.Query.boolean_query([(tantivy.Occur.Should, q) for q in qs], mindest)
 
     def feld(self, feld, text, msm=None):
-        terme = list(dict.fromkeys(t for t, _ in zerlegen(text, TEXTFELDER[feld][0])))
+        art = BRUECKE_ART if feld == BRUECKE else TEXTFELDER[feld][0]
+        terme = list(dict.fromkeys(t for t, _ in zerlegen(text, art, frage=True)))
         if not terme:
             return None
         if len(terme) == 1:
-            return self.term(feld, terme[0])
-        return self.soll([self.term(feld, t) for t in terme], mindestens(msm, len(terme)) if msm else None)
+            q = self.term(feld, terme[0])
+        else:
+            mindest = mindestens(msm, len(terme)) if msm else None
+            q = self.soll([self.term(feld, t) for t in terme], mindest)
+        # Stücke tief im Wort (z. B. „rück“ in „Wärmebrücke“) zählen nur für die Bewertung, nicht als Treffer
+        innen = [t for t in dict.fromkeys(t for t, _ in zerlegen(text, art)) if t not in terme]
+        if not innen:
+            return q
+        return tantivy.Query.boolean_query([(tantivy.Occur.Must, q),
+                                            (tantivy.Occur.Should, self.soll([self.term(feld, t) for t in innen]))])
 
     def phrase(self, feld, text, slop=0, boost=1.0):
-        terme = [t for t, _ in zerlegen(text, TEXTFELDER[feld][0])]
+        terme = [t for t, _ in zerlegen(text, TEXTFELDER[feld][0], frage=True)]
         if not terme:
             return None
         q = self.term(feld, terme[0]) if len(terme) == 1 else \
@@ -144,7 +196,24 @@ class Abfrage:
             q = self.feld(f, text, "-34%")
             if q is not None:
                 teile.append(tantivy.Query.boost_query(q, gewicht))
+        teile += self._bruecke(text)
         return self.soll(teile) if teile else None
+
+    def _bruecke(self, text):
+        """Teilabfragen im Feld fragenbruecke, je Gewicht nur für die Sammlungen mit diesem Gewicht."""
+        if not self.bruecke:
+            return []
+        q = self.feld(BRUECKE, text, "-34%")
+        if q is None:
+            return []
+        gruppen = {}
+        for name, gewicht in self.bruecke.items():
+            gruppen.setdefault(gewicht, []).append(name)
+        if len(gruppen) == 1:  # Sammlungen ohne Brücke haben ein leeres Feld: kein Filter nötig
+            return [tantivy.Query.boost_query(q, next(iter(gruppen)))]
+        return [tantivy.Query.boost_query(tantivy.Query.boolean_query(
+            [(tantivy.Occur.Must, q)] + self.filter({"sammlung": namen})), gewicht)
+            for gewicht, namen in sorted(gruppen.items())]
 
     def _platz(self, wort):
         alternativen = [wort] + self.synonyme.get(wort.lower(), [])
@@ -164,12 +233,18 @@ class Abfrage:
                 teile.append((tantivy.Occur.Must, tantivy.Query.const_score_query(q, 0.0)))
         return teile
 
-    def suche(self, text, filter_=None, nummern=()):
+    def plaetze(self, text):
+        """Anzahl der Suchbegriffe, die eine Abfrage ergeben."""
+        return sum(1 for w in begriffe(text) if self._platz(w) is not None)
+
+    def suche(self, text, filter_=None, nummern=(), streng=True):
+        """60-%-Regel über die Suchbegriffe; streng=False: ein Begriff genügt (gelockerte Abfrage)."""
         worte = begriffe(text)
         plaetze = [q for q in (self._platz(w) for w in worte) if q is not None]
         teile = self.filter(filter_)
         if plaetze:
-            teile.append((tantivy.Occur.Must, self.soll(plaetze, mindestens("60%", len(plaetze)))))
+            mindest = mindestens("60%", len(plaetze)) if streng else 1
+            teile.append((tantivy.Occur.Must, self.soll(plaetze, mindest)))
             kern = " ".join(worte)
             extra = [self.phrase("text", ref, 0, 6.0) for ref in VERWEIS.findall(text)]
             extra.append(self.phrase("text", kern, 3, 3.0))
@@ -212,6 +287,66 @@ def markieren(text, terme, laenge=220):
     return "".join(aus) + stueck[bis:]
 
 
+def _textwoerter(text):
+    """Wörter eines Abschnitts: exakt, nach Stammform und nach Teilwort (Index-Seite: alle Stücke)."""
+    exakt, staemme, teile = {}, {}, {}
+    for w, _, _ in woerter_mit_lage(text or ""):
+        klein = w.lower()
+        exakt.setdefault(klein, w)
+        staemme.setdefault(stamm(klein), w)
+        for t in zerlegung.teile(klein):
+            teile.setdefault(stamm(t), w)
+    return exakt, staemme, teile
+
+
+def _passung(wort, woerter_):
+    """(Art, Wort im Text) für ein Suchwort oder None."""
+    exakt, staemme, teile = woerter_
+    if wort in exakt:
+        return "Wort", exakt[wort]
+    if stamm(wort) in staemme:
+        return "Stammform", staemme[stamm(wort)]
+    for t in [stamm(wort)] + [stamm(t) for t in zerlegung.teile_frage(wort)]:
+        if t in staemme and t != stamm(wort):
+            return f"Teilwort {t} in", staemme[t]
+        if t in teile:
+            return f"Teilwort {t} in", teile[t]
+    return None
+
+
+def _im_text(begriff, imtext, synonyme):
+    """Art der Übereinstimmung eines Suchbegriffs (oder eines seiner Synonyme) im Abschnitt -> (Text, Stämme)."""
+    for alt in [begriff] + list((synonyme or {}).get(begriff, [])):
+        teile_ = [_passung(w, imtext) for w in woerter(alt)]
+        if all(teile_):
+            art = ", ".join(dict.fromkeys(a for a, _ in teile_))
+            wort = " ".join(w for _, w in teile_)
+            fund = (f"Synonym „{alt}“, " if alt != begriff else "") + art + ("" if art == "Wort" else f" „{wort}“")
+            return fund, {stamm(w.lower()) for _, w in teile_}
+    return None, set()
+
+
+def erklaeren(frage, text, felder=(), synonyme=None):
+    """Wie ein Abschnitt zur Frage passt: je Suchbegriff Art der Übereinstimmung, dazu Stämme für den Auszug.
+
+    felder: [(Name, Inhalt)] für Titel oder Dateiname/Ordner, falls der Begriff nicht im Abschnitt steht.
+    „nicht im Abschnitt“: der Begriff fehlt (60-%-Regel) oder steht nur in Schlagwörtern des Dokuments.
+    """
+    imtext = _textwoerter(text)
+    andere = [(name, _textwoerter(inhalt)) for name, inhalt in felder if inhalt]
+    zeilen, markiert = [], set()
+    for begriff in dict.fromkeys(b.lower() for b in begriffe(frage)):
+        if not woerter(begriff):
+            continue
+        fund, staemme = _im_text(begriff, imtext, synonyme)
+        markiert |= staemme
+        if fund is None:
+            fund = next((f"nur im {name}" for name, w in andere
+                         if all(_passung(x, w) for x in woerter(begriff))), "nicht im Abschnitt")
+        zeilen.append(f"{begriff}: {fund}")
+    return zeilen, markiert
+
+
 def suchterme(text):
     """Stämme der Suchwörter ohne Füllwörter (für die Markierung im Auszug)."""
     roh = " ".join(w for w in woerter(text) if w.lower() not in STOPP)
@@ -221,10 +356,13 @@ def suchterme(text):
 class Index:
     """Lesender Zugriff auf einen Index-Ordner."""
 
-    def __init__(self, ordner, synonyme=None, gewichte=None):
+    def __init__(self, ordner, synonyme=None, gewichte=None, bruecke=None):
         self.ordner = Path(ordner)
-        self.tantivy = tantivy.Index(schema(), path=str(self.ordner), reuse=True)
-        self.abfrage = Abfrage(self.tantivy, synonyme, gewichte)
+        self.tantivy = oeffnen(self.ordner)
+        self.abfrage = Abfrage(self.tantivy, synonyme, gewichte, bruecke)
+
+    def mit_bruecke(self):
+        return hat_feld(self.tantivy.schema, BRUECKE)
 
     def neu_laden(self):
         self.tantivy.reload()
@@ -237,8 +375,46 @@ class Index:
         ergebnis = s.search(query, limit=grenze, count=True)
         return [(wert, json.loads(s.doc(adr)["daten"][0])) for wert, adr in ergebnis.hits], ergebnis.count
 
-    def suchen(self, text, filter_=None, nummern=(), grenze=200):
-        return self.roh(self.abfrage.suche(text, filter_, nummern), grenze)
+    def suchen(self, text, filter_=None, nummern=(), grenze=200, locker_unter=0):
+        stufen, gesamt = self.suchen_stufen(text, filter_, nummern, grenze, locker_unter)
+        return [t for stufe in stufen for t in stufe], gesamt
+
+    def suchen_stufen(self, text, filter_=None, nummern=(), grenze=200, locker_unter=0):
+        """-> ([strenge Treffer, gelockerte Treffer], gesamt). Findet die strenge Abfrage (60-%-Regel) weniger als
+        locker_unter Abschnitte, ergänzt eine gelockerte Abfrage (ein Begriff genügt) ihre übrigen Treffer dahinter."""
+        kurz = self.kuerzen(text)
+        streng, gesamt = self.roh(self.abfrage.suche(kurz, filter_, nummern), grenze)
+        if not locker_unter or gesamt >= locker_unter or self.abfrage.plaetze(kurz) < 2:
+            return [streng, []], gesamt
+        locker, gesamt = self.roh(self.abfrage.suche(kurz, filter_, nummern, streng=False), grenze)
+        gesehen = {(d["dok"], d["abschnitt"]) for _, d in streng}
+        return [streng, [(w, d) for w, d in locker if (d["dok"], d["abschnitt"]) not in gesehen]], gesamt
+
+    def kuerzen(self, text, hoechstens=LANG_BEGRIFFE):
+        """Eingefügter Absatz: für die Wortsuche nur die seltensten Begriffe (in Textreihenfolge)."""
+        worte = begriffe(text)
+        if len(worte) <= hoechstens:
+            return text
+        s = self.tantivy.searcher()
+        haeufig = {}
+        for w in worte:
+            stamm_ = zerlegen(w, "stamm")
+            haeufig[w] = min((s.doc_freq("text", t) for t, _ in stamm_), default=0) if stamm_ else 0
+        selten = set(sorted(dict.fromkeys(w for w in worte if haeufig[w] > 0), key=lambda w: haeufig[w])[:hoechstens])
+        return " ".join(w for w in dict.fromkeys(worte) if w in selten) or text
+
+    def abschnitte_von(self, paare):
+        """{(dok, abschnitt): daten} für eine Liste von Abschnitten (eine Abfrage)."""
+        if not paare:
+            return {}
+        teile = []
+        for dok, abschnitt in paare:
+            bereich = tantivy.Query.range_query(self.schema(), "abschnitt", tantivy.FieldType.Integer,
+                                                int(abschnitt), int(abschnitt))
+            teile.append((tantivy.Occur.Should, tantivy.Query.boolean_query(
+                [(tantivy.Occur.Must, self.abfrage.term("dok", str(dok))), (tantivy.Occur.Must, bereich)])))
+        treffer, _ = self.roh(tantivy.Query.boolean_query(teile), len(paare) + 10)
+        return {(d["dok"], d["abschnitt"]): d for _, d in treffer}
 
     def abschnitte(self, dok, seite=None):
         """Alle Abschnitte eines Dokuments (optional nur einer Seite) in Textreihenfolge."""
@@ -266,7 +442,8 @@ class Schreiber:
 
     def __init__(self, ordner, faeden=1, heap_mb=40):
         Path(ordner).mkdir(parents=True, exist_ok=True)
-        self.index = tantivy.Index(schema(), path=str(ordner), reuse=True)
+        self.index = oeffnen(ordner)
+        self.bruecke = hat_feld(self.index.schema, BRUECKE)
         faeden = max(1, faeden)
         heap = max(heap_mb * 2**20, faeden * 16 * 2**20)
         self.writer = self.index.writer(heap_size=heap, num_threads=faeden)
@@ -275,7 +452,7 @@ class Schreiber:
         self.writer.delete_documents_by_term("dok", dok.lower())
 
     def hinzufuegen(self, werte):
-        self.writer.add_document(dokument(werte))
+        self.writer.add_document(dokument(werte, self.bruecke))
 
     def festschreiben(self):
         self.writer.commit()

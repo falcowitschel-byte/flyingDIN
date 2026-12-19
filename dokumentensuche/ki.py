@@ -141,19 +141,20 @@ def api(konfig):
     return "anthropic" if anbieter(konfig.ki_url).endswith("anthropic.com") else "openai"
 
 
-def _anfrage(konfig, anweisung, inhalt, max_tokens):
-    """-> (Request, Leser der Antwort) für die eingestellte API."""
+def _anfrage(konfig, anweisung, inhalt, max_tokens, modell=None, temperatur=0.3):
+    """-> (Request, Leser der Antwort) für die eingestellte API. ki_parameter ergänzt oder überschreibt Felder."""
     kopf = {"Content-Type": "application/json"}
     schluessel = _schluessel(konfig)
+    modell = modell or konfig.ki_modell
     if api(konfig) == "anthropic":
-        body = {"model": konfig.ki_modell, "max_tokens": max_tokens, "temperature": 0.3, "system": anweisung,
+        body = {"model": modell, "max_tokens": max_tokens, "temperature": temperatur, "system": anweisung,
                 "messages": [{"role": "user", "content": inhalt}]} | konfig.ki_parameter
         kopf["anthropic-version"] = "2023-06-01"
         if schluessel:
             kopf["x-api-key"] = schluessel
         return (urllib.request.Request(konfig.ki_url + "/messages", json.dumps(body).encode(), kopf),
                 lambda d: "".join(t.get("text", "") for t in d["content"] if t.get("type") == "text"))
-    body = {"model": konfig.ki_modell, "max_tokens": max_tokens, "temperature": 0.3,
+    body = {"model": modell, "max_tokens": max_tokens, "temperature": temperatur,
             "messages": [{"role": "system", "content": anweisung},
                          {"role": "user", "content": inhalt}]} | konfig.ki_parameter
     if schluessel:
@@ -194,11 +195,11 @@ def _http_abbruch(code, stopp):
 
 
 def fragen(konfig, anweisung, inhalt, max_tokens=700, zeitgrenze=120, oeffnen=None, versuche=4, stopp=None,
-           warten=_warten):
+           warten=_warten, modell=None, temperatur=0.3):
     """Eine Chat-Anfrage; Wiederholung bei 429/5xx, Abbruch bei 401/402."""
     if not konfig.ki_url:
         raise Gesperrt(KI_AUS)
-    anfrage, lesen = _anfrage(konfig, anweisung, inhalt, max_tokens)
+    anfrage, lesen = _anfrage(konfig, anweisung, inhalt, max_tokens, modell, temperatur)
     oeffnen = oeffnen or urllib.request.urlopen
     for versuch in range(versuche):
         if stopp is not None and stopp.is_set():

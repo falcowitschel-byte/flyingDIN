@@ -7,7 +7,10 @@ Lizenzangaben gezeigt wurden. Tesseract, Paperless-ngx und ein Sprachmodell inst
 hier stehen Lizenz, Zweck und die passende Einstellung.
 """
 import hashlib
+import importlib.util
 import json
+import logging
+import re
 import shutil
 import sys
 import urllib.request
@@ -17,12 +20,30 @@ REPO = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
 REVISION = "1427fd652930e4ba29e8149678df786c240d8825"  # fest, damit die Prüfsummen passen
 QUELLE = "https://huggingface.co"
 MODELL, TOKENIZER = "model.onnx", "tokenizer.json"
+MODELL_GENAU = "model_genau.onnx"  # gekürzter Reranker ohne int8 (Stufen pc und max)
+TEIL = ".teil"  # Endung halb geschriebener Dateien
 DATEIEN = {  # Ziel: (Pfad im Modell-Repo, sha256, Bytes)
     MODELL: ("onnx/model.onnx", "3e9a03ed1e966f7c5288dd4230e3d6a9bf5e3a170a06f1f4241c5bca12c6487c", 470883696),
     TOKENIZER: (TOKENIZER,
                        "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",  # gitleaks:allow
                        17082660),  # öffentliche Prüfsumme, kein Schlüssel
 }
+# Bedeutungssuche: multilingual-e5-small (MIT), ONNX aus dem Modell-Repo, beim Einrichten nach int8 umgerechnet
+BEDEUTUNG_REPO = "intfloat/multilingual-e5-small"
+BEDEUTUNG_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+BEDEUTUNG_DATEIEN = {
+    MODELL: ("onnx/model.onnx", "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665", 470268510),
+    TOKENIZER: ("onnx/tokenizer.json",
+                "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",  # gitleaks:allow
+                17082730),  # öffentliche Prüfsumme, kein Schlüssel
+}
+# schwach_unter: Ähnlichkeit des besten Abschnitts, unter der die Suche „Keine sichere Fundstelle“ meldet (an den
+# Fangfragen des Entwicklungsteils im BMF-Prüfsatz festgelegt, 0.1.1)
+BEDEUTUNG_EINSTELLUNG = {"name": "multilingual-e5-small-latein-int8", "pooling": "mean", "laenge": 256,
+                         "frage_praefix": "query: ", "text_praefix": "passage: ", "schwach_unter": 0.842}
+# Wortbausteine aus lateinischen Buchstaben, Ziffern, Satz- und Währungszeichen; Einzelzeichen bleiben alle.
+# Für Deutsch und Englisch gleiche Zerlegung, Speicher etwa halbiert.
+LATEIN = re.compile(r"^[\u2581\u0020-\u024F\u2010-\u20AC]+$")
 TEXTE_MAX = 300000  # Abschnitte aus dem eigenen Index, deren Wortbausteine nach dem Kürzen erhalten bleiben
 BLOCK = 2**20
 
@@ -33,8 +54,19 @@ BAUSTEINE = {
                   "gelten eigene Nutzungsbedingungen (Forschung, nicht kommerziell). Ob diese auf das Modell "
                   "durchgreifen, ist nicht geklärt: vor gewerblicher Nutzung selbst prüfen.",
         "zweck": "Ordnet im starken Modus die besten Treffer nach Bedeutung nach (rund 1 s je Frage).",
-        "groesse": "470 MB Download; nach Kürzung auf die Wortbausteine Ihrer Dokumente meist 150–200 MB.",
+        "groesse": "470 MB Download; nach Kürzung auf die Wortbausteine Ihrer Dokumente und Umrechnung auf int8 "
+                   "meist 30–60 MB.",
         "quelle": f"{QUELLE}/{REPO} (Revision {REVISION[:12]})",
+    },
+    "bedeutung": {
+        "name": "Bedeutungssuche multilingual-e5-small (Einbettungsmodell, ONNX, CPU)",
+        "lizenz": "MIT (Modellkarte intfloat/multilingual-e5-small)",
+        "zweck": "Findet Stellen auch bei anderer Wortwahl. Beim Aufbau bekommt jeder Abschnitt einen Vektor, bei "
+                 "der Suche wird nur die Frage eingebettet. Danach `dokumentensuche aufbauen` (rechnet nur die "
+                 "Vektoren nach).",
+        "groesse": "470 MB Download, nach Kürzung auf lateinische Schrift und Umrechnung auf int8 rund 66 MB; "
+                   "Vektoren rund 0,4 KB je Abschnitt.",
+        "quelle": f"{QUELLE}/{BEDEUTUNG_REPO} (Revision {BEDEUTUNG_REVISION[:12]})",
     },
     "tesseract": {
         "name": "Tesseract OCR (Texterkennung für Scans)",
@@ -71,10 +103,15 @@ def modellordner(konfig):
     return Path(konfig.datenordner) / "modelle" / "reranker"
 
 
+def bedeutungsordner(konfig):
+    return Path(konfig.datenordner) / "modelle" / "bedeutung"
+
+
 def zustand(konfig):
     ordner = modellordner(konfig)
     return {
         "reranker": (ordner / MODELL).exists() and (ordner / TOKENIZER).exists(),
+        "bedeutung": (bedeutungsordner(konfig) / MODELL).exists() or bool(konfig.bedeutung_url),
         "tesseract": bool(shutil.which("tesseract")),
         "paperless": any(s.art == "paperless" for s in konfig.sammlungen),
         "sprachmodell": bool(konfig.ki_url),
@@ -99,7 +136,7 @@ def herunterladen(url, ziel, sha256, oeffnen=urllib.request.urlopen, melden=prin
     """Datei laden und nur bei passender Prüfsumme behalten."""
     if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
         raise ZusatzFehler("nur https")
-    teil = ziel.with_name(ziel.name + ".teil")
+    teil = ziel.with_name(ziel.name + TEIL)
     h, zahl = hashlib.sha256(), 0
     with oeffnen(url, timeout=60) as antwort, open(teil, "wb") as f:  # nosec B310 # Schema oben geprüft
         for block in iter(lambda: antwort.read(BLOCK), b""):
@@ -157,13 +194,30 @@ def modell_kuerzen(quelle, ziel, behalten, wortzahl):
     import onnx
     from onnx import numpy_helper
     modell = onnx.load(str(quelle))
-    tabellen = [t for t in modell.graph.initializer if len(t.dims) == 2 and t.dims[0] == wortzahl]
+    eingang = {n.input[0] for n in modell.graph.node if n.op_type == "Gather" and n.input[1:] == ["input_ids"]}
+    tabellen = [t for t in modell.graph.initializer if len(t.dims) == 2 and t.dims[0] >= wortzahl
+                and (t.name in eingang or (not eingang and t.dims[0] == wortzahl))]
     if len(tabellen) != 1:
         raise ZusatzFehler("Einbettungstabelle im Modell nicht eindeutig gefunden")
     tabelle = tabellen[0]
     gekuerzt = numpy_helper.to_array(tabelle)[behalten]
     tabelle.CopyFrom(numpy_helper.from_array(gekuerzt, tabelle.name))
     onnx.save(modell, str(ziel))
+
+
+def _int8(quelle, ziel):
+    """Gewichte nach int8 (dynamische Quantisierung von onnxruntime): kleiner und schneller."""
+    from onnxruntime.quantization import QuantType, quantize_dynamic
+    protokoll = logging.getLogger()
+    stufe = protokoll.level
+    protokoll.setLevel(logging.ERROR)  # Hinweis „pre-processing“ der Bibliothek betrifft uns nicht
+    try:
+        quantize_dynamic(str(quelle), str(ziel), weight_type=QuantType.QUInt8)
+    except Exception as fehler:  # onnx meldet je nach Fehler eigene Ausnahmen
+        ziel.unlink(missing_ok=True)
+        raise ZusatzFehler(f"Umrechnung auf int8 gescheitert: {fehler}") from fehler
+    finally:
+        protokoll.setLevel(stufe)
 
 
 def kuerzen(voll, ziel, texte, melden=print):
@@ -181,11 +235,19 @@ def kuerzen(voll, ziel, texte, melden=print):
     if abweichend:
         raise ZusatzFehler(f"Zerlegung weicht in {abweichend} Proben ab, Kürzung verworfen")
     ziel.mkdir(parents=True, exist_ok=True)
-    teil = ziel / (MODELL + ".teil")
-    modell_kuerzen(voll / MODELL, teil, behalten, len(tok_json["model"]["vocab"]))
+    teil, gekuerzt = ziel / (MODELL + TEIL), ziel / "gekuerzt.onnx"
+    try:
+        modell_kuerzen(voll / MODELL, gekuerzt, behalten, len(tok_json["model"]["vocab"]))
+        _int8(gekuerzt, teil)
+    except BaseException:
+        gekuerzt.unlink(missing_ok=True)
+        raise
     (ziel / TOKENIZER).write_text(json.dumps(klein_json, ensure_ascii=False), encoding="utf-8")
     teil.replace(ziel / MODELL)
-    melden(f"Wortbausteine {len(tok_json['model']['vocab'])} -> {len(behalten)}, Gegenprobe {len(paare)} gleich")
+    # gekürzt, aber ohne int8: genauer (kein Quantisierungsrauschen), größer; nutzen die Stufen pc und max
+    gekuerzt.replace(ziel / MODELL_GENAU)
+    melden(f"Wortbausteine {len(tok_json['model']['vocab'])} -> {len(behalten)}, Gegenprobe {len(paare)} gleich, "
+           f"auf int8 umgerechnet ({MODELL}); ungerundet daneben ({MODELL_GENAU}, für die Stufen pc und max)")
     return len(behalten)
 
 
@@ -216,6 +278,57 @@ def reranker(konfig, melden=print, laden=herunterladen, texte=None):
     return kuerzen(voll, ziel, texte, melden)
 
 
+def lateinisch(tok_json):
+    """IDs der Wortbausteine in lateinischer Schrift, dazu Sonderzeichen und alle Einzelzeichen."""
+    ids = set(range(4)) | {t["id"] for t in tok_json["added_tokens"]}
+    ids.update(i for i, (stueck, _) in enumerate(tok_json["model"]["vocab"])
+               if len(stueck.replace("\u2581", "")) <= 1 or LATEIN.match(stueck))
+    return sorted(ids)
+
+
+def _bedeutung_umrechnen(voll, ziel, melden):
+    """Wortschatz auf lateinische Schrift kürzen und nach int8 umrechnen; -> False ohne Paket onnx."""
+    if importlib.util.find_spec("onnx") is None:
+        return False
+    tok_json = json.loads((voll / TOKENIZER).read_text(encoding="utf-8"))
+    behalten = lateinisch(tok_json)
+    klein_json, _ = tokenizer_kuerzen(tok_json, behalten)
+    gekuerzt, teil = ziel / "gekuerzt.onnx", ziel / (MODELL + TEIL)
+    melden(f"Kürze den Wortschatz ({len(tok_json['model']['vocab'])} -> {len(behalten)}) und rechne auf int8 um …")
+    try:
+        modell_kuerzen(voll / MODELL, gekuerzt, behalten, len(tok_json["model"]["vocab"]))
+        _int8(gekuerzt, teil)
+    finally:
+        gekuerzt.unlink(missing_ok=True)
+    teil.replace(ziel / MODELL)
+    (ziel / TOKENIZER).write_text(json.dumps(klein_json, ensure_ascii=False), encoding="utf-8")
+    return True
+
+
+def bedeutung(konfig, melden=print, laden=herunterladen):
+    """Einbettungsmodell laden (Prüfsumme), Wortschatz kürzen und nach int8 umrechnen (braucht onnx)."""
+    voll = Path(konfig.datenordner) / "modelle" / "bedeutung-voll"
+    voll.mkdir(parents=True, exist_ok=True)
+    for name, (pfad, sha, _) in BEDEUTUNG_DATEIEN.items():
+        ziel = voll / name
+        if ziel.exists() and pruefsumme(ziel) == sha:
+            continue
+        melden(f"Lade {name} …")
+        laden(f"{QUELLE}/{BEDEUTUNG_REPO}/resolve/{BEDEUTUNG_REVISION}/{pfad}", ziel, sha)
+    ziel = bedeutungsordner(konfig)
+    ziel.mkdir(parents=True, exist_ok=True)
+    einstellung = dict(BEDEUTUNG_EINSTELLUNG)
+    if not _bedeutung_umrechnen(voll, ziel, melden):
+        melden("Paket onnx fehlt: volles Modell (rund 470 MB, langsamer, mehr Speicher). Mit onnx erneut aufrufen.")
+        shutil.copyfile(voll / MODELL, ziel / MODELL)
+        shutil.copyfile(voll / TOKENIZER, ziel / TOKENIZER)
+        einstellung["name"] = "multilingual-e5-small"
+    (ziel / "bedeutung.json").write_text(json.dumps(einstellung, ensure_ascii=False, indent=1), encoding="utf-8")
+    shutil.rmtree(voll)
+    melden("Eingerichtet. Jetzt `dokumentensuche aufbauen`: die Vektoren werden einmal berechnet.")
+    return 0
+
+
 def zustimmung(name, ja, eingabe=input, interaktiv=None):
     if ja:
         return True
@@ -234,14 +347,14 @@ def ausfuehren(konfig, baustein, ja=False, melden=print, eingabe=input, interakt
         return 0
     for zeile in beschreibung(baustein):
         melden(zeile)
-    if baustein != "reranker":
+    if baustein not in ("reranker", "bedeutung"):
         melden(f"  Status: {'eingerichtet' if stand[baustein] else 'nicht eingerichtet'}")
         return 0
     if not zustimmung(baustein, ja, eingabe, interaktiv):
-        melden("Nichts heruntergeladen. Zustimmen mit: dokumentensuche zusatz reranker --ja")
+        melden(f"Nichts heruntergeladen. Zustimmen mit: dokumentensuche zusatz {baustein} --ja")
         return 1
     try:
-        reranker(konfig, melden)
+        (reranker if baustein == "reranker" else bedeutung)(konfig, melden)
         return 0
     except (ZusatzFehler, OSError) as fehler:
         melden(f"Abgebrochen: {fehler}")

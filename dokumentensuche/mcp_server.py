@@ -3,7 +3,9 @@
 """MCP-Server mit den Werkzeugen suchen, vervollstaendigen, lesen, verknuepfung und status, nur lesend.
 Paket mcp 1.30.0 (FastMCP). Über stdio (Vorgabe) oder streamable HTTP (`dokumentensuche mcp --http`) für Agenten
 auf einem Server oder in einem Container: Adresse, erlaubte Hosts und Token wie bei der Weboberfläche (zugang.py)."""
-from typing import Any
+import json
+import re
+from pathlib import PurePath
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
@@ -13,11 +15,13 @@ from . import zugang
 from .suche import Dienst
 
 ANWEISUNG = (
-    "Lokale Volltextsuche über die eigenen Ablagen (Normen, Gesetze, Richtlinien, Merkblätter, Akten). "
-    "Ablauf: 1. suchen mit Fachbegriffen oder einer Nummer (BV-…, DIN …), 2. lesen mit quelle und seite der "
-    "Fundstelle, 3. bei Normen verknuepfung für Ausgaben, Beiblätter und Verweise. Nummernteile mit "
-    "vervollstaendigen ergänzen. Aussagen nur aus gelesenen Seiten belegen. Jede Antwort nennt modus und hinweis "
-    "(Leistungsmodus) und stand (z. B. „Datenbank vorbereiten“).")
+    "Lokale Suche über die eigenen Ablagen (Normen, Gesetze, Richtlinien, Merkblätter, Akten, Mails). "
+    "Ablauf: 1. suchen mit der Frage im Wortlaut oder einer Nummer (BV-…, DIN …), 2. lesen mit quelle und seite "
+    "der Fundstelle, 3. bei Normen verknuepfung für Ausgaben, Beiblätter und Verweise. Nummernteile mit "
+    "vervollstaendigen ergänzen. Aussagen nur aus gelesenen Seiten belegen. Antworten sind knapp (eine Zeile je "
+    "Treffer); ausfuehrlich=true liefert alle Felder.")
+AUSZUG = 160
+DATEIEN_ZEILE = 12
 LESEND = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
 
@@ -37,36 +41,111 @@ def bauen(konfig, port=None):
     app = FastMCP("Dokumentensuche", log_level="WARNING", instructions=ANWEISUNG, host=konfig.adresse, port=port,
                   transport_security=sicherheit(konfig, port))
 
-    @app.tool(annotations=LESEND)
+    @app.tool(annotations=LESEND, structured_output=False)
     def suchen(frage: str, sammlung: str | None = None, dokumentart: str | None = None, anzahl: int = 5,
-               klasse: str | None = None) -> dict[str, Any]:
-        """Volltextsuche. Je Dokument: quelle (D123), Bezeichnung, Ausgabe, Stand, beste Seiten, Auszug,
-        Hinweise und vorausschau (Tabellen, Verweise, neuere Ausgabe). dokumentart z. B. 'Norm', 'Akte',
-        'Gesetz/Verordnung', 'Förderrichtlinie'. klasse 'privat' oder 'oeffentlich'."""
-        return dienst.suchen(frage, sammlung, dokumentart, klasse, anzahl)
+               klasse: str | None = None, ausfuehrlich: bool = False,
+               umformulierungen: list[str] | None = None) -> str:
+        """Suche mit der Frage im Wortlaut (Wort, Wortgruppe, Satz oder eingefügter Absatz). Je Treffer eine
+        Zeile: quelle (D123), Bezeichnung, Ausgabe, Pfad, Seiten, Auszug. Bei einer Aktennummer (BV-…) zuerst die
+        Akte mit Ordner und Dateien. dokumentart z. B. 'Norm', 'Akte', 'Förderrichtlinie'; klasse 'privat' oder
+        'oeffentlich'. ausfuehrlich=true: alle Felder als JSON. umformulierungen: optional weitere Fassungen."""
+        antwort = dienst.suchen(frage, sammlung, dokumentart, klasse, anzahl, umformulierungen=umformulierungen)
+        return _json(antwort) if ausfuehrlich else knapp(antwort)
 
-    @app.tool(annotations=LESEND)
-    def vervollstaendigen(eingabe: str, anzahl: int = 8) -> dict[str, Any]:
+    @app.tool(annotations=LESEND, structured_output=False)
+    def vervollstaendigen(eingabe: str, anzahl: int = 8) -> str:
         """Nummer oder Nummernteil ergänzen, tolerant geschrieben: 'bv25', 'BV 25 04', 'g10', '4108'.
-        Jeder Vorschlag mit Klartext (Objekt, Leistung, Kunde bzw. Norm und Ausgabe)."""
-        return dienst.vervollstaendigen(eingabe, anzahl)
+        Je Zeile Nummer und Klartext (Objekt, Leistung, Kunde bzw. Norm und Ausgabe)."""
+        vorschlaege = dienst.vervollstaendigen(eingabe, anzahl)["vorschlaege"]
+        return "\n".join(f"{v['nummer']}: {v['klartext']}" for v in vorschlaege) or "Keine passende Nummer."
 
-    @app.tool(annotations=LESEND)
-    def lesen(quelle: str, seite: int | None = None) -> dict[str, Any]:
-        """Text eines Dokuments (quelle D123), optional nur einer Seite."""
-        return dienst.lesen(quelle, seite)
+    @app.tool(annotations=LESEND, structured_output=False)
+    def lesen(quelle: str, seite: int | None = None) -> str:
+        """Text einer Seite (quelle D123 aus suchen, N123 oder Dateiname). Ohne seite: kurze Dokumente ganz,
+        lange nur Anfang und Inhaltsübersicht mit Seitenzahlen."""
+        return lesbar(dienst.lesen(quelle, seite))
 
-    @app.tool(annotations=LESEND)
-    def verknuepfung(quelle: str, anzahl: int = 15) -> dict[str, Any]:
+    @app.tool(annotations=LESEND, structured_output=False)
+    def verknuepfung(quelle: str, anzahl: int = 15) -> str:
         """Ausgabenkette, zugehörige Beiblätter/Berichtigungen, Verweise auf und von anderen Dokumenten."""
-        return dienst.verknuepfung(quelle, anzahl)
+        return _json(dienst.verknuepfung(quelle, anzahl))
 
-    @app.tool(annotations=LESEND)
-    def status() -> dict[str, Any]:
+    @app.tool(annotations=LESEND, structured_output=False)
+    def status() -> str:
         """Stand des Index (Dokumente, letzter Aufbau, ausstehende Dateien) und Leistungsmodus."""
-        return dienst.status(pruefen=False)
+        return _json(dienst.status(pruefen=False))
 
     return app
+
+
+def _json(daten):
+    """Kompaktes JSON als Text (nur ein Inhaltsblock, keine doppelte strukturierte Ausgabe)."""
+    return json.dumps(daten, ensure_ascii=False, separators=(",", ":"))
+
+
+def _kurz(text, laenge):
+    text = re.sub(r"\s+", " ", (text or "").replace("<em>", "").replace("</em>", "")).strip()
+    return text if len(text) <= laenge else text[:laenge - 1].rsplit(" ", 1)[0] + " …"
+
+
+def _kurzpfad(pfad, teile=3):
+    stuecke = PurePath(pfad).parts
+    return ("…/" if len(stuecke) > teile else "") + "/".join(stuecke[-teile:])
+
+
+def _treffer_zeilen(t):
+    kopf = " · ".join(x for x in (t.get("bezeichnung") or t.get("titel"), t.get("dokumentart"), t.get("ausgabe"),
+                                  "ersetzt" if t.get("stand") == "ersetzt" else "") if x)
+    ort = [_kurzpfad(t["pfad"]) if t.get("pfad") else t.get("sammlung") or ""]
+    if t.get("seiten"):
+        ort.append("S. " + ", ".join(str(s) for s in t["seiten"]))
+    if t.get("von"):
+        ort.append(f"von {t['von']} {t.get('datum') or ''}".strip())
+    zeilen = [f"{t.get('quelle')} {kopf} | " + " | ".join(o for o in ort if o)]
+    if t.get("auszug"):
+        zeilen.append(f"  „{_kurz(t['auszug'], AUSZUG)}“")
+    extra = [u for u in t.get("gefunden_ueber") or [] if not u.endswith(": Wort")]
+    extra += [_kurz(h, 90) for h in (t.get("hinweise") or [])[:2]]
+    if extra:
+        zeilen.append("  " + "; ".join(extra))
+    return zeilen
+
+
+def knapp(antwort):
+    """Antwort für Agenten: je Treffer eine Kopfzeile, Auszug (~160 Zeichen) und nur Abweichendes."""
+    zeilen = []
+    stand = antwort.get("stand") or {}
+    if stand.get("hinweis"):
+        zeilen.append(stand["hinweis"])
+    if a := antwort.get("akte"):
+        zeilen += [f"Akte {a['nummer']}: {_kurz(a['klartext'], 200)}", f"Ordner: {a['ordner']}",
+                   f"Dateien ({a['anzahl_dateien']}): " + "; ".join(a["dateien"][:DATEIEN_ZEILE])
+                   + (" …" if a["anzahl_dateien"] > DATEIEN_ZEILE else "")]
+    if antwort.get("filter_hinweis"):
+        zeilen.append(antwort["filter_hinweis"])
+    if antwort.get("schwach"):
+        zeilen.append(antwort["schwach"])
+    if not antwort.get("treffer"):
+        zeilen.append("Keine passende Stelle gefunden.")
+    for t in antwort.get("treffer") or []:
+        zeilen += _treffer_zeilen(t)
+    return "\n".join(zeilen)
+
+
+def lesbar(antwort):
+    """lesen als Text: Kopfzeile, Pfad, dann der Text der Seite(n)."""
+    if "normen" in antwort:
+        return _json(antwort["normen"])
+    kopf = " · ".join(x for x in (antwort.get("bezeichnung") or antwort.get("titel"), antwort.get("dokumentart"),
+                                  antwort.get("ausgabe")) if x)
+    seite = f" | Seite {antwort['seite']} von {antwort.get('seiten') or '?'}" if antwort.get("seite") else ""
+    aus = f"[{antwort['quelle']}] {kopf}{seite}\n{antwort.get('pfad') or ''}\n\n"
+    if antwort.get("lesen_hinweis"):
+        aus += antwort["lesen_hinweis"] + "\n"
+        if antwort.get("inhalt"):
+            aus += "Inhalt: " + "; ".join(f"{i['kapitel']} (S. {i['seite']})" for i in antwort["inhalt"]) + "\n"
+        aus += "\n"
+    return aus + (antwort.get("text") or "")
 
 
 def mit_token(app, token):

@@ -133,6 +133,7 @@ def einstellen(pfad=""):
     if neu != _LISTE["pfad"]:
         _LISTE.update(pfad=neu, woerter=liste_lesen(neu))
         teile.cache_clear()
+        teile_frage.cache_clear()
 
 
 @lru_cache(maxsize=200_000)
@@ -149,9 +150,45 @@ def teile(wort):
     return tuple(gefunden)
 
 
-def zerlegen(text, art):
-    """Token je Feldart: 'stamm', 'exakt' oder 'zerlegt' (Teilwörter auf gleicher Position)."""
+FUGEN = ("", "s", "es", "n", "en", "e", "er", "ens")
+VORSILBE = 3  # kurze Vorsilben wie ab-, be-, bau-, erd- stehen nicht in der Teilwortliste
+LUECKE = 4  # so lang darf ein unbekanntes Stück davor sein (wie „flach“ in „Flachdächern“)
+
+
+@lru_cache(maxsize=50_000)
+def teile_frage(wort):
+    """Teilwörter für die Suchfrage: nur Stücke, die als Wortteil plausibel sind.
+
+    Im Index stehen alle Stücke (wie dictionary_decompounder). In der Frage zählt ein Stück als eigener Begriff
+    nur, wenn es direkt (mit Fugenlaut) hinter einem anderen Stück beginnt, am Wortende endet, nach einer kurzen
+    Vorsilbe oder nach einem längeren unbekannten Stück steht. Ein Stück wenige Buchstaben hinter einem anderen
+    ist meist kein Wortteil: „rück“ in „Wärmebrücke“ passte sonst zu „Berücksichtigung“.
+    """
+    if len(wort) < 5:
+        return ()
+    liste, lagen = _LISTE["woerter"], []
+    for i in range(len(wort) - 3):
+        lagen += [(i, i + j) for j in range(4, min(15, len(wort) - i) + 1) if wort[i:i + j] in liste]
+    enden = sorted({e for _, e in lagen})
+    fugen = {e + len(f) for e in enden for f in FUGEN if wort.startswith(f, e)}
+
+    def passt(a, e):
+        if a in fugen or e == len(wort):
+            return True
+        vorher = max((x for x in enden if x <= a), default=0)
+        luecke = a - vorher  # Buchstaben seit dem letzten erkannten Stück
+        return luecke >= LUECKE or (vorher == 0 and luecke <= VORSILBE)
+
+    return tuple(wort[a:e] for a, e in lagen if passt(a, e))
+
+
+def zerlegen(text, art, frage=False):
+    """Token je Feldart: 'stamm', 'exakt' oder 'zerlegt' (Teilwörter auf gleicher Position).
+
+    frage=True: Teilwörter nur an Wortfugen (teile_frage), für die Suchfrage.
+    """
     aus = []
+    stuecke = teile_frage if frage else teile
     for pos, w in enumerate(woerter(text)):
         if art == "exakt":
             aus.append((w, pos))
@@ -159,5 +196,5 @@ def zerlegen(text, art):
             aus.append((stamm(w), pos))
         else:
             aus.append((stamm(w), pos))
-            aus.extend((stamm(t), pos) for t in teile(w))
+            aus.extend((stamm(t), pos) for t in stuecke(w))
     return aus

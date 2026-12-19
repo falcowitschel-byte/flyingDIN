@@ -11,9 +11,14 @@ pfade = ["<Ordner, der durchsucht werden soll>"]
 # klasse = "privat"                     # nur ein Etikett zum Filtern: privat oder oeffentlich
 # klassen = { "<Unterordner/Gesetze>" = "oeffentlich" }
 # ausschluss_ordner = ["<Unterordner, der nicht durchsucht wird>"]
+# ausschluss_muster = ["*/Messdaten/*.csv"]   # Dateien nach Muster auslassen (* und ?), geprüft an Name und Pfad
 # korrekturen = "<CSV mit Korrekturen der Normerkennung, siehe README>"
 # ki = "lokal"                          # aus, lokal (nur KI auf diesem Rechner) oder online
 # ki_bestaetigt = false                 # bei online: Hinweis gelesen, Text darf den Rechner verlassen
+# nachsortierung = "allein"             # Cross-Encoder: allein, gemischt oder aus (Normen: besser "aus", README)
+# fragenbruecke = "<JSONL mit Begriffen und Beispielfragen je Abschnitt, README „Fragen in Alltagssprache“>"
+# fragenbruecke_gewicht = 0.5           # Gewicht des eigenen Wortfelds (Abschnittstext 3,0)
+# fragenbruecke_bedeutung = true        # Text auch in die Bedeutungssuche (Umschalten: Sammlung wird neu gelesen)
 
 # Weitere Sammlungen, z. B. Akten mit einer Projektliste:
 # [[sammlung]]
@@ -41,16 +46,24 @@ pfade = ["<Ordner, der durchsucht werden soll>"]
 # leistungsmodus = true       # Modus nach Netzteil und Speicher; false = immer sparsam
 # synonyme = true             # Synonymgruppen bei der Suche
 # reranker = true             # Nachsortierung, nur wenn installiert (`dokumentensuche zusatz reranker`)
+# bedeutung = true            # Bedeutungssuche, nur wenn installiert (`dokumentensuche zusatz bedeutung`)
 # ocr = false                 # Scans mit Tesseract lesen, nur wenn installiert
 # ki = true                   # eigene KI, nur wenn unten ki_url gesetzt ist
+# fragenbruecke = true        # Fragenbrücken der Sammlungen einlesen und nutzen
+# fragewoerter = true         # Fragewörter und Du-Form („warum“, „dass“, „du“) zählen nicht als Suchbegriff
 
 # [allgemein]
+# stufe = "auto"              # Leistungsstufe fest: akku, laptop, pc, max (auch sparsam/stark); auto = nach Rechner
 # max_datei_mb = 64           # größere Dateien nur über Namen und Ordner findbar
-# max_zeichen = 400000        # Text je Datei höchstens so viele Zeichen
+# max_zeichen = 10000000      # Text je Datei höchstens so viele Zeichen (0 = ohne Grenze); Kürzungen werden gemeldet
+# max_zeichen_tabelle = 1000000   # dasselbe je Tabelle (XLSX, CSV, TSV)
+# ausschluss_muster = ["*.log.txt"]  # für alle Sammlungen
 # abschnitt_zeichen = 1500    # Länge der Suchabschnitte
 # pruefen_minuten = 10        # Oberfläche prüft so oft auf neue oder geänderte Dateien
 # synonyme = "<Datei mit eigenen Synonymen, je Zeile: Begriff; Begriff; …>"
 # reranker_ordner = "<Ordner mit model.onnx und tokenizer.json>"
+# nachsortierung = "allein"   # Vorgabe für Sammlungen ohne eigene Einstellung: allein, gemischt oder aus
+# locker_unter = 0            # z. B. 20: findet die strenge Abfrage weniger Abschnitte, ergänzt eine gelockerte
 # teilwoerter = "<eigene Teilwortliste, erzeugt mit werkzeuge/teilwoerter.py>"   # danach aufbauen --neu
 # synchronisierte_ordner = ["~/Nextcloud"]   # Hinweis, wenn Datenordner oder Schlüssel dort liegen
 # synchron_bestaetigt = false                # Hinweis gelesen (alternativ `aufbauen --ja`)
@@ -61,10 +74,31 @@ pfade = ["<Ordner, der durchsucht werden soll>"]
 # ki_api = "auto"                                 # openai, anthropic oder auto (nach Adresse)
 # ki_schluessel_variable = "DOKUMENTENSUCHE_KI_SCHLUESSEL"   # Name der Umgebungsvariable mit dem Schlüssel
 # ki_schluessel_datei = "<Datei außerhalb des Programmordners>"
-# ki_parameter = { think = false }
+# ki_parameter = { reasoning_effort = "none" }   # Ollama /v1: Denken aus (think = false wirkt dort nicht)
+# KI-Nachsortierung: Sprachmodell benotet die besten Abschnitte (README „Eigene KI einbinden“), Vorgabe aus
+# reranker_ki_stufen = ["max"]       # in diesen Stufen; leer = aus
+# reranker_ki_modell = ""            # leer = ki_modell
+# reranker_ki_kandidaten = 20
+# reranker_ki_zeichen = 1600
+# reranker_ki_zeitlimit = 30         # Sekunden, danach Reihenfolge ohne KI und 60 s Pause
+# reranker_ki_schwach_unter = 1      # beste Note darunter: „Keine sichere Fundstelle“; 0 = aus
 # ki_begriffe = true          # KI-Begriffe beim nächsten Neubau übernehmen
 # ki_anfragen_online = false  # eigene Suchanfragen auch an eine Online-KI (Suchvorschläge, Synonyme)
 # suchprotokoll = false       # schwache Suchanfragen lokal merken (für Synonymvorschläge)
+
+# Bedeutungssuche über einen eigenen Dienst statt des Modells von `zusatz bedeutung`. Siehe README „Bedeutungssuche“.
+# bedeutung_url = "http://127.0.0.1:11434/v1"     # Ollama oder jeder Dienst mit /embeddings
+# bedeutung_modell = "qwen3-embedding:0.6b"
+# bedeutung_frage_praefix = ""                    # Vorsatz vor der Frage, falls das Modell einen verlangt
+# bedeutung_schluessel_variable = "DOKUMENTENSUCHE_BEDEUTUNG_SCHLUESSEL"
+# bedeutung_bestaetigt = false                    # Dienst außerhalb dieses Rechners: Hinweis gelesen
+# bedeutung_ordner = "<eigenes ONNX-Modell mit tokenizer.json und bedeutung.json>"
+# bedeutung_kapitel = false                       # Kapitelüberschrift in die Vektoren (Umschalten: alles neu)
+# Dienst und lokales Modell zusammen: Dienst in diesen Stufen, sonst und bei Ausfall das lokale Modell
+# bedeutung_url_stufen = ["akku", "laptop", "pc", "max"]
+# bedeutung_url_beide = false                     # Kandidaten aus beiden Modellen
+# bedeutung_url_schwach_unter = 0.528             # „Keine sichere Fundstelle“ (Wert für qwen3-embedding:8b)
+# bedeutung_url_zeitlimit = 10                    # Sekunden je Suchanfrage, danach lokal
 
 # Weboberfläche und MCP über HTTP. Vorgabe: nur dieser Rechner.
 # [server]

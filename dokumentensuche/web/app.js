@@ -121,7 +121,8 @@ function vorausschau(t) {
 function trefferZeigen(daten) {
   const ol = $("treffer");
   ol.replaceChildren();
-  if (!daten.treffer.length) ol.appendChild(element("li", "meta", "Keine Treffer."));
+  if (daten.schwach) ol.appendChild(element("li", "meta", daten.schwach));
+  if (!daten.treffer.length) ol.appendChild(element("li", "meta", "Keine passende Stelle gefunden."));
   daten.treffer.forEach((t) => {
     const li = element("li");
     li.appendChild(element("h3", "", t.bezeichnung || t.titel));
@@ -129,6 +130,7 @@ function trefferZeigen(daten) {
     li.appendChild(element("p", "meta", meta.filter(Boolean).join(" · ")));
     li.appendChild(element("p", "pfad", t.pfad));
     li.appendChild(auszug(t.auszug));
+    if (t.gefunden_ueber?.length) li.appendChild(element("p", "meta", `Gefunden über: ${t.gefunden_ueber.join("; ")}`));
     if (t.vorausschau) li.appendChild(vorausschau(t));
     if (t.hinweise?.length) li.appendChild(element("p", "meta", t.hinweise.join(" · ")));
     const reihe = element("div", "knopfreihe");

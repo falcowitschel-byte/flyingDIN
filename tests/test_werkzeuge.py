@@ -31,10 +31,10 @@ class TestDateiliste(unittest.TestCase):
 
     def test_alle_auszuliefernden_dateien_erlaubt(self):
         """Jede Datei im Paketordner, die .gitignore nicht ausschließt, steht in der Liste."""
-        ignoriert = ("KONZEPT.md", "STATUS.md", "AENDERUNGEN.md")
+        ignoriert = ("KONZEPT.md", "STATUS.md", "AENDERUNGEN.md", "REGELN-AGENTEN.md")
         alle = []
         for wurzel, ordner, namen in os.walk(PAKET):
-            ordner[:] = [o for o in ordner if o not in ("pilot", "__pycache__", ".git", "dist", "wheelhouse")]
+            ordner[:] = [o for o in ordner if o not in ("pilot", "betrieb", "__pycache__", ".git", "dist", "wheelhouse")]
             alle += [os.path.relpath(os.path.join(wurzel, n), PAKET).replace(os.sep, "/") for n in namen
                      if n not in ignoriert and not n.endswith((".pyc", ".coverage")) and n != "coverage.xml"]
         self.assertEqual(dateien.nicht_erlaubt(alle, dateien.muster_lesen()), [])

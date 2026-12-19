@@ -7,11 +7,15 @@ läuft auf dem eigenen Rechner und braucht kein Internet. Entstanden ist es für
 Merkblättern und Projektakten. Wer mag, kann es frei nutzen, ändern und weitergeben.
 
 Das ist ein privates Hobbyprojekt. Es gibt keine Gewähr und keine zugesagte Unterstützung. Fehlerberichte und
-Verbesserungen sind trotzdem willkommen.
+Verbesserungen sind trotzdem willkommen. Das Projekt heißt flyingAI, das Programm darin `dokumentensuche`.
 
 Die Dokumentensuche ist ein Baukasten. Der Kern sucht in Ordnern. Alles Weitere lässt sich einzeln dazunehmen
 oder abschalten, zum Beispiel Normenerkennung, Texterkennung für Scans, ein MCP-Server für KI-Assistenten oder eine
 eigene KI. Was abgeschaltet ist, wird nicht geladen. Nichts lädt sich von selbst aus dem Internet nach.
+
+Eingeben kann man ein Wort, eine Wortgruppe, eine Frage oder einen ganzen eingefügten Absatz. Zu jedem Treffer steht
+dabei, warum er gefunden wurde: über das Wort selbst, eine Stammform, ein Teilwort, ein Synonym oder (mit der
+Bedeutungssuche) über ähnlichen Inhalt.
 
 ## Schnellstart für Einsteiger
 
@@ -22,9 +26,10 @@ Voraussetzung ist Python 3.12 (Windows: von python.org, beim Installieren „Add
    - Linux und macOS: `./install.sh`
 
    Ohne Internet geht es mit der Wheelhouse-Datei aus dem Release, die als Pfad angehängt wird, zum Beispiel
-   `./install.sh dokumentensuche-0.1.0-wheelhouse-linux.zip`. Für den MCP-Server oder die Nachsortierung die Datei
-   mit `-mcp` bzw. `-reranker` nehmen und `--mcp` bzw. `--reranker` anhängen. Für beides die Wheels beider Dateien
-   in einen gemeinsamen Ordner legen und den Ordner angeben.
+   `./install.sh dokumentensuche-0.2.7-wheelhouse-linux.zip`. Für den MCP-Server, die Nachsortierung oder die
+   Bedeutungssuche die Datei mit `-mcp`, `-reranker` bzw. `-semantik` nehmen und `--mcp`, `--reranker` bzw.
+   `--semantik` anhängen. Für mehrere Bausteine die Wheels der Dateien in einen gemeinsamen Ordner legen und den
+   Ordner angeben.
 2. Die Datei `dokumentensuche.toml` im Ordner `.dokumentensuche` des Benutzerverzeichnisses öffnen und unter
    `pfade` den Ordner eintragen, der durchsucht werden soll.
 3. Den Index aufbauen: `dokumentensuche aufbauen` (Windows:
@@ -46,13 +51,17 @@ Voraussetzung ist Python 3.12 (Windows: von python.org, beim Installieren „Add
 | Vervollständigung | Nummern beim Tippen ergänzen (`bv25` → `BV-25-041 – …`) | nichts | `[bausteine] vervollstaendigung` |
 | Leistungsmodus | im Akkubetrieb oder bei wenig Speicher sparsam arbeiten | nichts | `[bausteine] leistungsmodus` |
 | Synonyme | Wärmebrücke findet auch Kältebrücke | nichts | `[bausteine] synonyme` |
-| Reranker | Treffer im starken Modus nachsortieren | `install.sh --reranker`, dann `dokumentensuche zusatz reranker` (Download nach Rückfrage, rund 470 MB) | `[bausteine] reranker` |
+| Bedeutungssuche | findet auch Stellen, die dasselbe mit anderen Worten sagen (eine Frage in Alltagssprache findet die Stelle im Amtsdeutsch) | `install.sh --semantik`, dann `dokumentensuche zusatz bedeutung` (Download nach Rückfrage, rund 470 MB, auf der Platte bleiben rund 66 MB) und `dokumentensuche aufbauen` | `[bausteine] bedeutung` |
+| Reranker | Treffer im starken Modus nachsortieren | `install.sh --reranker`, dann `dokumentensuche zusatz reranker` (Download nach Rückfrage, rund 470 MB) | `[bausteine] reranker`, je Sammlung `nachsortierung` |
+| Fragewörter | „warum“, „dass“, „du“ zählen nicht als Suchbegriff | nichts | `[bausteine] fragewoerter` |
+| Fragenbrücke | Fragen in Alltagssprache finden die Stelle im Fachtext | je Sammlung eine selbst erzeugte JSONL-Datei mit Begriffen und Beispielfragen (z. B. von einem Sprachmodell) | `[bausteine] fragenbruecke`, je Sammlung `fragenbruecke` |
 | Texterkennung (OCR) | Scans ohne Textebene lesen | Tesseract selbst installieren | `[bausteine] ocr` |
 | Paperless-ngx | ein Paperless-Archiv als Quelle | laufendes Paperless und ein Token | Sammlung mit `art = "paperless"` |
 | Eigene KI | Suchbegriffe je Dokument, Synonymvorschläge, Suchvorschläge | ein lokales Modell (Ollama, llama.cpp, LM Studio) oder ein Online-Dienst | `ki_url`, `[bausteine] ki`, je Sammlung `ki` |
 
 Alle Schalter stehen mit ihren Vorgaben in `dokumentensuche.beispiel.toml`. Nötig ist nur eine Sammlung mit
-`name` und `pfade`.
+`name` und `pfade`. Unbekannte oder falsch eingeordnete Einstellungen bricht die Suche nicht ab, sondern meldet
+sie mit einem Vorschlag („steht an der falschen Stelle … Meinten Sie [allgemein] max_zeichen?“).
 
 ## Mit KI-Assistenten und Agenten nutzen
 
@@ -76,6 +85,13 @@ Alle Schalter stehen mit ihren Vorgaben in `dokumentensuche.beispiel.toml`. Nöt
   macht, entscheidet seine eigene Einrichtung.
 
 Werkzeuge des MCP-Servers, alle nur lesend: `suchen`, `vervollstaendigen`, `lesen`, `verknuepfung`, `status`.
+`suchen` antwortet knapp (Fundstelle, Seite, kurzer Auszug, wie gefunden); mit `ausfuehrlich=true` kommen die
+Auszüge in voller Länge und als JSON. Steht eine Aktennummer in der Frage, kommt zuerst die Akte mit Ordner und
+Dateien. Den Wortlaut einer Stelle holt der Assistent danach mit `lesen`. Wer mag, gibt bis zu vier
+`umformulierungen` mit; nötig ist das nicht, die Suche erweitert die Frage selbst.
+`lesen` nimmt die Quelle als `D123` oder als Dateinamen (auch ohne Endung). Ohne Seite kommt ein kurzes Dokument
+ganz, ein langes (über rund 12 000 Zeichen) nur mit dem Anfang und einer Inhaltsübersicht samt Seitenzahlen.
+Unbekannte Werte bei `dokumentart` oder `sammlung` meldet `suchen` mit den vorhandenen Werten und sucht ohne sie.
 
 ## Eigene KI einbinden
 
@@ -90,7 +106,7 @@ ollama pull qwen3:4b
 [allgemein]
 ki_url = "http://127.0.0.1:11434/v1"
 ki_modell = "qwen3:4b"
-ki_parameter = { think = false }
+ki_parameter = { reasoning_effort = "none" }   # Denken aus; think = false wirkt über /v1 nicht
 ```
 
 Für einen Online-Dienst `ki_url`, `ki_modell` und `ki_schluessel_variable` (Name der Umgebungsvariable mit dem
@@ -98,7 +114,7 @@ Schlüssel) eintragen; `ki_api = "anthropic"` wählt die Anthropic-Schnittstelle
 
 | Funktion | Befehl | Wirkung |
 |---|---|---|
-| Begriffe | `dokumentensuche ki begriffe` | rund 25 Suchbegriffe je Dokument nach `<Datenordner>/ki/begriffe.jsonl`, fortsetzbar; wirksam nach `aufbauen --neu`, abschaltbar mit `ki_begriffe = false` |
+| Begriffe | `dokumentensuche ki begriffe` | rund 25 Suchbegriffe je Dokument nach `<Datenordner>/ki/begriffe.jsonl`, fortsetzbar; wirksam nach `aufbauen --neu`, abschaltbar mit `ki_begriffe = false`. Die Begriffe gelten für das ganze Dokument: Sie helfen, das Dokument zu finden, nicht die Stelle darin. Für Stellen ist die Bedeutungssuche gedacht |
 | Synonyme | `dokumentensuche ki synonyme`, danach `… --pruefen` | Vorschläge stehen als „vorgeschlagen“ in `ki/synonyme.toml` und wirken erst nach Bestätigung |
 | Suchvorschläge | Weboberfläche | nur im starken Modus und bei wenigen Treffern: höchstens 3 Vorschläge „Versuchen Sie auch …“, nie automatisch ausgeführt |
 | Löschen | `dokumentensuche ki loeschen --was begriffe\|synonyme\|protokoll\|zustimmung` | einzeln löschbar |
@@ -114,7 +130,195 @@ Welche Sammlung Text an die KI gibt, steht je Sammlung unter `ki`:
 Eigene Suchanfragen (Suchvorschläge, Synonyme aus schwachen Suchen) gehen nur an eine lokale KI, außer
 `ki_anfragen_online = true`. Dokumenttext wird der KI als abgegrenzter Inhalt übergeben, nie als Anweisung.
 
+**KI-Nachsortierung** (Vorgabe aus): Ein Sprachmodell über `ki_url` benotet in den Stufen aus `reranker_ki_stufen`
+die besten `reranker_ki_kandidaten` Abschnitte (Vorgabe 20, je `reranker_ki_zeichen` = 1 600 Zeichen) mit 0–3
+(beantwortet direkt … passt nicht). Sortiert wird nach Note, bei gleicher Note bleibt die Reihenfolge des
+Cross-Encoders (oder der Rangfusion ohne ihn). Ist die beste Note kleiner als `reranker_ki_schwach_unter` (Vorgabe 1,
+also „alles 0“), meldet die Suche „Keine sichere Fundstelle“. Abschnitte aus Sammlungen, die laut `ki` nicht an
+diese KI dürfen, werden nicht gesendet und behalten ihren Platz. Antwortet die KI nicht (`reranker_ki_zeitlimit`,
+Vorgabe 30 s) oder unlesbar, bleibt die Reihenfolge ohne KI, der Hinweis sagt es, und 60 s lang gibt es keinen
+neuen Versuch. Höchstens 2 Anfragen gleichzeitig. `reranker_ki_modell` wählt ein anderes Modell als `ki_modell`;
+`genau=false` schaltet die Nachsortierung für eine Suche ab. Jede Suche kostet einen KI-Aufruf (gemessen mit
+qwen4:35b-a3b auf einem eigenen KI-Rechner rund 5–6 s je Suche).
+
+```toml
+[allgemein]
+ki_url = "http://ki-rechner:11434/v1"
+ki_modell = "qwen4:35b-a3b"
+ki_parameter = { reasoning_effort = "none" }   # Ollama /v1: Denken aus (think = false wirkt dort nicht)
+reranker_ki_stufen = ["max"]
+```
+
+Hinweis Ollama: Über die OpenAI-Schnittstelle (`/v1`) schaltet `think = false` das Denken nicht ab (gemessen mit
+Ollama 0.40.22: Antwort mit Denkteil, rund 10× langsamer); `reasoning_effort = "none"` wirkt.
+
 Wer Online-Modelle nutzt, prüft selbst, ob die Lizenzen der Dokumente und der Datenschutz das zulassen.
+
+## Bedeutungssuche
+
+Die Wortsuche findet Stellen, in denen die gesuchten Wörter (oder ihre Stammformen, Teilwörter, Synonyme) stehen.
+Die Bedeutungssuche findet zusätzlich Stellen, die dasselbe anders ausdrücken. Dafür rechnet ein kleines Sprachmodell
+jeden Abschnitt einmal beim Aufbau in eine Zahlenreihe um; bei der Suche wird nur noch die Frage umgerechnet. Beide
+Trefferlisten werden zusammengeführt. Ein Chat-Modell braucht es dafür nicht, und es geht nichts ins Netz.
+
+```bash
+./install.sh --semantik              # Windows: install.ps1 -Semantik
+dokumentensuche zusatz bedeutung     # lädt multilingual-e5-small (MIT-Lizenz) nach Rückfrage, prüft die Prüfsumme
+dokumentensuche aufbauen             # rechnet die Abschnitte um, später nur neue und geänderte
+```
+
+Treffer, die nur über ähnlichen Inhalt kommen, tragen den Vermerk „über Bedeutung gefunden“ (Web, Konsole, MCP).
+Enthält kein Abschnitt die Suchwörter, sagt die Suche das dazu. Ist schon der ähnlichste Abschnitt dem Modell nur
+entfernt ähnlich (unter `schwach_unter` in `bedeutung.json`, beim eingebauten Modell 0,842), meldet die Suche
+„Keine sichere Fundstelle“, auch ohne Reranker. Mit Reranker ordnet dieser die besten Abschnitte beider Wege neu
+und meldet dasselbe, wenn keiner wirklich passt. Bei eingefügten Absätzen (mehr als 12 Suchbegriffe) mischt er nur
+mit der bisherigen Reihenfolge, weil er lange Fragen nur gekürzt sieht.
+
+| | |
+|---|---|
+| Aufbau | rund 40 s je 1 000 Abschnitte im starken Modus (4 Kerne, rund 320 MB Speicher), rund 100 s im sparsamen Modus (1 Kern, unter 300 MB) |
+| Platz | rund 0,4 KB je Abschnitt (100 000 Abschnitte rund 40 MB) |
+| Suche | rund 40–100 ms mehr je Frage; mit Reranker rund 0,4–0,7 s (20 Abschnitte, 8 Kerne) |
+
+Die Bedeutung zählt weniger, wenn schon die besten Wort-Treffer alle Suchbegriffe enthalten; so bleiben genaue
+Fachbegriffe und Normnummern vorn, und umschriebene Fragen profitieren trotzdem.
+
+Ein stärkeres Modell lässt sich mit `bedeutung_ordner` einbinden: ein Ordner mit `model.onnx`, `tokenizer.json`
+und `bedeutung.json` (`{"name": "…", "pooling": "cls" oder "mean", "laenge": 256, "frage_praefix": "",
+"text_praefix": "", "schwach_unter": 0.85}`; `schwach_unter` ist optional und je Modell an eigenen Fangfragen
+einzustellen). Gemessen wurde zum Beispiel granite-embedding-311m-multilingual-r2 (Apache-2.0, Datei
+`onnx/model_quint8_avx2.onnx`): bessere Treffer bei umschriebenen Fragen, aber etwa fünfmal so lange Aufbauzeit und
+rund 900 MB Speicher beim Aufbau.
+
+Statt des eingebauten Modells geht auch ein eigener Dienst mit `/embeddings`-Schnittstelle, zum Beispiel Ollama:
+
+```bash
+ollama pull qwen3-embedding:0.6b
+```
+
+```toml
+[allgemein]
+bedeutung_url = "http://127.0.0.1:11434/v1"
+bedeutung_modell = "qwen3-embedding:0.6b"
+```
+
+Mit `bedeutung_kapitel = true` unter `[allgemein]` steht vor jedem Abschnitt zusätzlich die geltende gegliederte
+Überschrift (etwa „4.14.1. Anwendungsbereich …“), die der Aufbau im Text erkennt. Das hilft bei langen,
+nummerierten Regelwerken; am Prüfsatz war es bisher nicht eindeutig besser, daher ist es aus. Umschalten rechnet
+alle Vektoren neu.
+
+Danach `dokumentensuche aufbauen`. Wechselt das Modell, rechnet der Aufbau alle Abschnitte neu. Für einen Dienst
+außerhalb dieses Rechners erscheint ein Hinweis, dass Dokumenttext dorthin geht; er wird einmal mit
+`bedeutung_bestaetigt = true` bestätigt. Abschalten mit `[bausteine] bedeutung = false`.
+
+**Dienst und lokales Modell zusammen** (z. B. großes Modell auf einem KI-Rechner im Netz, kleines lokal): Sind
+`bedeutung_url` und ein lokales Modell eingestellt, rechnet der Aufbau beide Vektorsätze (`bedeutung/` lokal,
+`bedeutung-netz/` vom Dienst). Die Suche nutzt den Dienst in den Stufen aus `bedeutung_url_stufen` (Vorgabe: alle)
+und sonst das lokale Modell. Antwortet der Dienst nicht innerhalb von `bedeutung_url_zeitlimit` Sekunden (Vorgabe
+10), sucht sie mit dem lokalen Modell weiter, schreibt „Bedeutungsdienst … nicht erreichbar: lokale
+Bedeutungssuche“ in den Hinweis und fragt den Dienst 60 s lang nicht erneut. `bedeutung_url_beide = true` nimmt die
+Kandidaten beider Modelle in die Rangfolge. `bedeutung_url_schwach_unter` ist die Schwelle für „Keine sichere
+Fundstelle“ beim Dienst (je Modell an eigenen Fangfragen einstellen). Modelle mit Anweisung vor der Frage bekommen
+sie über `bedeutung_frage_praefix`, für qwen3-embedding etwa
+`"Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery:"`. Vektoren eines Dienstes,
+die bis 0.1.1 in `bedeutung/` lagen, zieht der nächste Aufbau einmal nach `bedeutung-netz/` um.
+
+```toml
+[allgemein]
+bedeutung_ordner = "<lokales Modell, z. B. Granite>"
+bedeutung_url = "http://ki-rechner:11434/v1"
+bedeutung_modell = "qwen3-embedding:8b"
+bedeutung_url_stufen = ["max"]
+bedeutung_bestaetigt = true
+```
+
+## Fragen in Alltagssprache
+
+Wer eine ganze Frage eintippt („Was muss ich prüfen, bevor ich die Fassade dämme?“), benutzt oft andere Wörter als der
+Fachtext. Dafür gibt es seit 0.2.7 drei Hilfen. Jede lässt sich einzeln abschalten.
+
+**Fragewörter zählen nicht.** Wörter wie „warum“, „bevor“, „dass“, „wodurch“ und die Du-Form („du“, „dein“) stehen in
+Fragen, aber kaum in Fachtexten. Sie gelten wie „der“ oder „und“ nicht als Suchbegriff. Am BMF-Prüfsatz änderte das
+nichts; bei den Fragen in Alltagssprache fand es eine Stelle neu auf Platz 1 und verlor zwei andere. Abschalten mit
+`[bausteine] fragewoerter = false`; das wirkt nur auf die Abfrage, ein Neuaufbau ist nicht nötig.
+
+**Gelockerte Abfrage (Vorgabe aus).** Ein Abschnitt muss 60 % der Suchbegriffe enthalten. Mit `locker_unter = 20`
+unter `[allgemein]` hängt die Suche, wenn diese strenge Abfrage weniger als 20 Abschnitte findet, die Treffer einer
+gelockerten Abfrage an, bei der ein Begriff genügt. Die strengen Treffer bleiben vorn. Gedacht ist das für lange,
+ausformulierte Fallfragen über viele kurze Lehrtexte. Am BMF-Prüfsatz kostete es dagegen Treffer (Sachfragen
+unter den ersten 3: 23 statt 27 von 30), weil die zusätzlichen Abschnitte in die Nachsortierung drängen. Deshalb ist
+es nur ein Schalter für eigene Sammlungen, die man vorher mit `dokumentensuche pruefen` misst.
+
+**Cross-Encoder je Sammlung.** Der Reranker (Cross-Encoder) hilft nicht bei jeder Art von Frage. Gemessen am 19.12.2026:
+
+| Prüfsatz | ohne Cross-Encoder | mit Cross-Encoder |
+|---|---|---|
+| Sachfragen an BMF-Schreiben und UStAE, Seite unter den ersten 3 (30 Fragen) | 19 | 27 |
+| „Welche Norm regelt …“, richtige Norm auf Platz 1 (131 Fragen, 626 Normen) | 115 | 99 |
+
+Bei Fragen nach einem Dokument zieht er einzelne gut passende Abschnitte anderer Dokumente nach vorn. Deshalb lässt
+er sich je Sammlung einstellen:
+
+```toml
+[[sammlung]]
+name = "normen"
+pfade = ["<Normenordner>"]
+nachsortierung = "aus"      # allein (Vorgabe), gemischt oder aus
+```
+
+`allein` ordnet die besten Abschnitte neu (wie bisher), `gemischt` verbindet seine Reihenfolge mit der bisherigen,
+`aus` lässt ihn weg; dann wird er auch nicht geladen. Die Vorgabe für alle Sammlungen steht unter `[allgemein]
+nachsortierung`. Wer über mehrere Sammlungen mit verschiedenen Einstellungen sucht, bekommt `gemischt`. Die Stufen
+(akku bis max) gelten weiter: In Stufe akku gibt es keine Nachsortierung.
+
+**Fragenbrücke.** Jeder Abschnitt kann ein eigenes, unsichtbares Wortfeld bekommen: Begriffe, Synonyme und
+Beispielfragen in Alltagssprache, die zu diesem Abschnitt passen. Wer dann „Was kostet es, wenn ich zu spät
+abgebe?“ fragt, findet den Abschnitt über „Verspätungszuschlag“, obwohl das Wort „kosten“ dort nicht steht. Die Texte
+erzeugt man selbst, einmal je Abschnitt, etwa mit einem Sprachmodell. Das Paket liest sie nur ein.
+
+```bash
+dokumentensuche abschnitte --sammlung wissen --ausgabe abschnitte.jsonl   # Vorlage: alle Abschnitte mit Text
+# … daraus mit einem eigenen Werkzeug fragenbruecke.jsonl erzeugen …
+dokumentensuche aufbauen                                                  # liest die Sammlung neu
+```
+
+```toml
+[[sammlung]]
+name = "wissen"
+pfade = ["<Ordner>"]
+fragenbruecke = "<Pfad>/fragenbruecke.jsonl"
+fragenbruecke_gewicht = 0.5        # Abschnittstext zählt 3,0, Titel 2,0
+fragenbruecke_bedeutung = true     # Text auch in die Bedeutungssuche
+```
+
+Eine Zeile je Abschnitt:
+
+```json
+{"datei": "Steuer/Merkblatt.pdf", "abschnitt": 3, "text": "Verspätungszuschlag ; zu spät ; Frist\nWas passiert, wenn ich die Erklärung zu spät abgebe?", "pruef": "5f1c0a9e2b7d4c31"}
+```
+
+- `datei` und `abschnitt` wie in `dokumentensuche abschnitte` (Pfad relativ zum Sammlungsordner, Abschnitt ab 0).
+- `text`: höchstens 4 000 Zeichen. Fehlt ein Abschnitt in der Datei, bleibt sein Feld leer.
+- `pruef` (optional) aus derselben Ausgabe: Ändert sich der Abschnitt später, passt der Prüfwert nicht mehr. Der
+  Eintrag wird dann nicht verwendet, und der Aufbau meldet, für wie viele Abschnitte die Brücke neu zu erzeugen ist.
+- Ändert sich die Datei oder `fragenbruecke_bedeutung`, liest der nächste Aufbau die Sammlung neu. Das Gewicht wirkt
+  sofort.
+- Der Text wird nie angezeigt. Kam ein Treffer nur über die Brücke, steht bei „Gefunden über“ „nur im Wortfeld der
+  Fragenbrücke“.
+- Ein Index aus einer Version vor 0.2.7 hat das Feld noch nicht; mit der ersten Fragenbrücke baut der Aufbau ihn
+  einmal neu.
+
+Gemessen am BMF-Prüfsatz (Stufe pc, Granite, Cross-Encoder): Fragen in Alltagssprache fanden die richtige Seite unter
+den ersten 3 in 12 statt 10 von 25 Fällen, die Sachfragen in 28 statt 27 von 30. Fehlalarme („bitte prüfen“ bei einer
+echten Frage) gingen bei den Sachfragen von 6 auf 3 zurück, bei den Alltagsfragen von 28 auf 21. Die Suche blieb
+gleich schnell, der Index wuchs um rund 14 %. Bei Fragen, die schon in Fachsprache gestellt sind, brachte sie kaum
+etwas.
+
+Zum Datenweg: Wer die Abschnitte an ein Sprachmodell gibt, gibt den Text seiner Dokumente weiter. Eigene oder fremde
+vertrauliche Unterlagen gehören dann nur an ein Modell auf dem eigenen Rechner oder an einen Dienst, der diese Daten
+sehen darf. Bei öffentlichen Texten wie Gesetzen ist das unkritisch. Ein Auftrag je Abschnitt kann etwa lauten:
+„Nenne 10 bis 15 Begriffe und Synonyme, die ein Laie für diesen Inhalt verwenden würde, und 3 bis 5 Fragen in
+Alltagssprache, die dieser Abschnitt beantwortet. Nur Begriffe und Fragen, keine Erklärungen.“
 
 ## Fachdetails
 
@@ -124,8 +328,8 @@ Wer Online-Modelle nutzt, prüft selbst, ob die Lizenzen der Dokumente und der D
 |---|---|
 | Betriebssystem | Windows 10/11 x64 oder Linux x86_64; macOS mit Internetinstallation (nicht getestet) |
 | Python | 3.12 (64 Bit) |
-| Arbeitsspeicher | Suche rund 60–150 MB, Aufbau unter 300 MB im sparsamen und unter 750 MB im starken Modus |
-| Festplatte | Programm: Kern rund 40 MB, mit MCP rund 80 MB, Reranker zusätzlich rund 200 MB und das Modell (150–200 MB). Index: zum Beispiel 175 MB für 626 Norm-PDF oder 290 MB für 22 650 Projektdateien |
+| Arbeitsspeicher | Suche rund 40–150 MB, mit Bedeutungssuche rund 250 MB, mit Reranker rund 450 MB; Aufbau unter 300 MB im sparsamen und unter 750 MB im starken Modus |
+| Festplatte | Programm: Kern rund 40 MB, mit MCP rund 80 MB, Reranker oder Bedeutungssuche zusätzlich rund 200 MB, dazu je Modell 30–70 MB (gekürzt und auf int8 umgerechnet); der ungerundete Reranker für die Stufen pc und max (`model_genau.onnx`) zusätzlich rund 125 MB. Index: zum Beispiel 175 MB für 626 Norm-PDF oder 290 MB für 22 650 Projektdateien |
 
 Die Installation legt eine eigene Python-Umgebung an (Windows `%LOCALAPPDATA%\dokumentensuche\venv`, Linux und
 macOS `~/.dokumentensuche-venv`). Sie installiert nur die Pakete aus `requirements.lock` und, mit `--mcp` oder
@@ -149,7 +353,8 @@ Leistung. Jede Akte wird dann als eigener Treffer gefunden, und die Vervollstän
 | Text gelesen | PDF, DOCX/DOCM, XLSX/XLSM, PPTX, EML, TXT, MD, CSV, TSV, HTML, VTT/SRT |
 | nur über Namen und Ordner findbar | Bilder, Videos, Audio, Archive, CAD und alle anderen Endungen |
 | gar nicht aufgenommen | Programmcode, Programme, Systemdateien, Datenbanken, JSON und Logs (`ausschluss_endungen`), versteckte Dateien, Office-Sperrdateien `~$…` |
-| Größengrenze | Dateien über `max_datei_mb` (Vorgabe 64 MB) nur über Namen und Ordner; Text je Datei höchstens `max_zeichen` (400 000) |
+| Größengrenze | Dateien über `max_datei_mb` (Vorgabe 64 MB) nur über Namen und Ordner; Text je Datei höchstens `max_zeichen` (10 000 000), je Tabelle (XLSX, CSV, TSV) höchstens `max_zeichen_tabelle` (1 000 000). Wird gekürzt, meldet der Aufbau Datei und Seite oder Blatt, `status` zählt die gekürzten Dateien, und der Treffer trägt einen Vermerk |
+| ausschließen | Ordner mit `ausschluss_ordner`, Dateien mit `ausschluss_muster` (zum Beispiel `["*/Messdaten/*.csv", "*.log.txt"]`) |
 | Scans ohne Textebene | mit Tesseract und `ocr = true`, sonst über Namen und Ordner |
 
 Große PDF werden in Stapeln von 16 Seiten gelesen, damit der Speicherbedarf auch bei Dokumenten mit Hunderten
@@ -191,7 +396,7 @@ Danach `teilwoerter = "~/.dokumentensuche/teilwoerter.txt"` unter `[allgemein]` 
 ```text
 dokumentensuche suchen Mindestwärmeschutz Wärmebrücken [--sammlung normen] [--art Norm] [-n 10] [--json]
 dokumentensuche vervollstaendigen bv25
-dokumentensuche lesen D123 [--seite 4]
+dokumentensuche lesen D123|Dateiname [--seite 4] [--ganz]
 dokumentensuche verknuepfung D123
 dokumentensuche aufbauen [--neu] [--sammlung normen] [--ja]
 dokumentensuche status [--ohne-pruefung]
@@ -199,22 +404,34 @@ dokumentensuche modus
 dokumentensuche web [--port 8765]
 dokumentensuche mcp [--http] [--port 8766]
 dokumentensuche pruefen fragen.toml
-dokumentensuche zusatz liste|reranker|tesseract|paperless|sprachmodell [--ja]
+dokumentensuche zusatz liste|reranker|bedeutung|tesseract|paperless|sprachmodell [--ja]
 dokumentensuche ki status|zustimmen|begriffe|synonyme|loeschen [--sammlung …] [--pruefen] [--was …]
+dokumentensuche abschnitte --sammlung wissen [--ausgabe abschnitte.jsonl]
 ```
 
 `dokumentensuche pruefen beispiele/fragen.beispiel.toml` misst Top1/3/5/10 für eigene Prüffragen und zeigt den
 vorigen Lauf daneben. So lässt sich nachsehen, ob Synonyme, KI-Begriffe oder andere Einstellungen helfen.
 
-### Modi
+### Stufen (Modi)
 
-| Modus | wann | Wirkung |
-|---|---|---|
-| stark | Netzbetrieb, kein Energiesparen, mindestens 1,5 GB frei, mindestens 4 Kerne | 60 Kandidaten, Nachsortierung (falls installiert), bis 4 Fäden beim Aufbau, Änderungen werden sofort eingelesen |
-| sparsam | sonst (Akku, Energiesparen, wenig Speicher, wenige Kerne, Speichergrenzen im Container) | 25 Kandidaten, ohne Nachsortierung, 1 Faden, niedrige Priorität beim Aufbau |
+Die Suche wählt eine von vier Stufen nach dem Rechner. Eine Stufe ist nur eine Vorgabe für Fäden, Nachsortierung und
+Trefferzahl; welche Modelle installiert sind (siehe Optionale Bausteine), entscheidet die Installation.
 
-Festlegen mit `DOKUMENTENSUCHE_MODUS=stark` oder `sparsam`. Mit `[bausteine] leistungsmodus = false` fragt die
-Suche das System nicht ab und arbeitet immer sparsam. Ohne Nachsortierung liefern beide Modi dieselben Treffer.
+| Stufe | wann (automatisch) | Wirkung | empfohlene Ausstattung |
+|---|---|---|---|
+| akku (= sparsam) | Akku, Energiesparen, unter 1,5 GB frei, unter 4 Kerne, enge Speichergrenze im Container | ohne Nachsortierung, 2 Fäden, 25 Kandidaten, Aufbau mit 1 Faden und Pausen | Wortsuche, dazu Bedeutungssuche mit e5-small |
+| laptop | Netzbetrieb, Rechner unter rund 12 GB Arbeitsspeicher | Nachsortierung (int8), 4 Fäden, Aufbau mit 2 Fäden | e5-small oder Granite, Reranker |
+| pc (= stark) | Netzbetrieb ab rund 12 GB (oder Größe unbekannt) | Nachsortierung mit dem ungerundeten Reranker (`model_genau.onnx`, falls vorhanden), bis 8 Fäden, Aufbau mit 4 Fäden | Granite, Reranker |
+| max | nur ausdrücklich (Server, Gutachten) | wie pc, dazu zweiter Durchgang (beste reine Wort- und Bedeutungstreffer zusätzlich in die Nachsortierung) und mindestens 10 Treffer; Zeit zweitrangig | Granite, Reranker |
+
+Festlegen mit `DOKUMENTENSUCHE_MODUS=akku|laptop|pc|max` oder dauerhaft mit `[allgemein] stufe = "…"`; die alten
+Namen `sparsam` und `stark` gelten weiter. Mit `[bausteine] leistungsmodus = false` fragt die Suche das System nicht
+ab und arbeitet immer in Stufe akku. Antworten tragen weiter `modus` (sparsam bei akku, sonst stark) und neu
+`stufe`. Ohne Nachsortierung liefern alle Stufen dieselben Treffer.
+
+Auch in Stufe max kann keine Suche zusichern, dass bei jeder unbekannten Frage die richtige Stelle dabei ist. Was
+sie bietet: jeder Treffer mit Dokument, Seite und wörtlichem Auszug zum Nachprüfen, und den Hinweis „Keine sichere
+Fundstelle“, wenn die besten Abschnitte nur entfernt passen (die Treffer werden trotzdem gezeigt).
 
 ### Weboberfläche und Sicherheit
 
@@ -234,7 +451,7 @@ den eingestellten Sammlungen.
   Datenordner oder Schlüsseldateien darin liegen, und bestätigt ihn einmal beim Aufbau (oder mit
   `aufbauen --ja`). Gesperrt wird nichts.
 - Ohne eigene KI und ohne Paperless-Quelle gibt es keine Verbindung nach außen. Zusätze laden nur nach
-  Rückfrage. `onnxruntime` (Reranker) startet mit abgeschalteter Telemetrie.
+  Rückfrage. `onnxruntime` (Reranker, Bedeutungssuche) startet mit abgeschalteter Telemetrie.
 - Suchanfragen werden nur mit `suchprotokoll = true` gemerkt, und dann nur schwache Suchen, lokal.
 
 ### Grenzen

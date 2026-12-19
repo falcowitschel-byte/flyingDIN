@@ -22,12 +22,16 @@ jobs:
       matrix:
         sprache: [python, javascript-typescript]
     steps:
-      # Vor der Veröffentlichung: Aktionen auf Commit-Hash festlegen (z. B. actions/checkout@<sha> # v4)
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: github/codeql-action/init@v3
+      # Das Repository nutzt SHA-256-Objekte; actions/checkout kann sie nicht holen (couldn't find remote ref)
+      - name: Quelltext holen
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      # Aktionen auf Commit-Hash festgelegt (Dependabot meldet neue Fassungen)
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ matrix.sprache }}
           queries: security-extended
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

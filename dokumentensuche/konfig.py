@@ -7,6 +7,8 @@ Datenordner: DOKUMENTENSUCHE_HOME oder ~/.dokumentensuche. Liegt er (oder eine S
 synchronisierten Ordner (DOKUMENTENSUCHE_GESPERRT oder [allgemein] synchronisierte_ordner), gibt es einen Hinweis
 mit Bestätigung, aber keine Sperre.
 """
+import difflib
+import fnmatch
 import os
 import re
 import tomllib
@@ -15,6 +17,9 @@ from pathlib import Path, PurePosixPath
 
 ARTEN = ("ordner", "paperless", "normen")
 KLASSEN = ("privat", "oeffentlich")
+# Cross-Encoder je Sammlung: allein ordnet die besten Abschnitte neu, gemischt per Rangfusion mit der bisherigen
+# Reihenfolge, aus ohne Cross-Encoder (Messung 19.12.2026: hilft bei Sachfragen, schadet bei „welche Norm regelt …“)
+NACHSORTIERUNG = ("allein", "gemischt", "aus")
 # Endungen, deren Text gelesen wird; alles andere (außer Ausschluss) nur über Dateiname und Ordnerpfad
 TEXT_ENDUNGEN = ("pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "eml", "txt", "md", "csv", "tsv", "vtt", "srt",
                  "html", "htm")
@@ -39,6 +44,7 @@ class Sammlung:
     klasse: str = "privat"
     klassen: dict = field(default_factory=dict)  # Unterordner (relativ, mit /) -> Klasse
     ausschluss_ordner: list = field(default_factory=list)  # relativ zum Sammlungspfad, mit /
+    ausschluss_muster: list = field(default_factory=list)  # Dateimuster (*, ?), geprüft an Name und Pfad
     aktenverzeichnis: dict = field(default_factory=dict)  # datei, ordner_spalte, nummer_spalte, felder, trennzeichen
     korrekturen: str = ""  # CSV mit Korrekturen der Erkennung (siehe metadaten.korrekturen_laden)
     url: str = ""
@@ -47,6 +53,10 @@ class Sammlung:
     abschnitt_zeichen: int = 0  # 0 = Vorgabe aus [allgemein]
     ki: str = "lokal"  # Text an eine KI: aus, lokal (nur Modelle auf diesem Rechner) oder online
     ki_bestaetigt: bool = False  # Hinweis zu online gelesen und bestätigt (alternativ `ki zustimmen`)
+    fragenbruecke: str = ""  # JSONL mit Begriffen und Beispielfragen je Abschnitt (fragenbruecke.py), leer = aus
+    fragenbruecke_gewicht: float = 0.5  # Gewicht des eigenen Wortfelds (Abschnittstext 3,0, Titel 2,0)
+    fragenbruecke_bedeutung: bool = True  # Text auch in die Bedeutungs-Einbettung (Änderung: Sammlung neu lesen)
+    nachsortierung: str = ""  # allein, gemischt oder aus; leer = [allgemein] nachsortierung
 
     def klasse_fuer(self, rel):
         """Klasse einer Datei: längster passender Unterordner aus klassen, sonst Sammlungsklasse."""
@@ -60,7 +70,10 @@ class Sammlung:
 
     def ausgeschlossen(self, rel):
         teile = PurePosixPath(rel).parts
-        return any(teile[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in self.ausschluss_ordner)
+        if any(teile[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in self.ausschluss_ordner):
+            return True
+        rel_klein, name = rel.lower(), PurePosixPath(rel).name.lower()
+        return any(fnmatch.fnmatchcase(name, m) or fnmatch.fnmatchcase(rel_klein, m) for m in self.ausschluss_muster)
 
 
 # Bausteine und Vorgaben. Was abgeschaltet ist, wird weder berechnet noch geladen.
@@ -73,6 +86,9 @@ BAUSTEINE = {
     "reranker": True,            # Nachsortierung, nur wenn installiert und Modell vorhanden
     "ocr": False,                # Texterkennung mit Tesseract (muss installiert sein)
     "ki": True,                  # eigene KI, nur wenn zusätzlich ki_url gesetzt ist
+    "bedeutung": True,           # Bedeutungssuche, nur wenn installiert und Modell (oder Endpunkt) vorhanden
+    "fragenbruecke": True,       # eigenes Wortfeld je Abschnitt, nur wenn eine Sammlung eine Datei angibt
+    "fragewoerter": True,        # Fragewörter und Du-Form („warum“, „dass“, „du“) zählen nicht als Suchbegriff
 }
 
 
@@ -81,7 +97,8 @@ class Konfig:
     sammlungen: list
     datenordner: Path
     max_datei_mb: float = 64.0
-    max_zeichen: int = 400_000
+    max_zeichen: int = 10_000_000  # Text je Datei; 0 = ohne Grenze
+    max_zeichen_tabelle: int = 1_000_000  # Text je Tabelle (XLSX, CSV, TSV); 0 = wie max_zeichen
     abschnitt_zeichen: int = 1500
     profil_gewicht: float = 2.0
     pruefen_minuten: int = 10
@@ -89,6 +106,10 @@ class Konfig:
     ausschluss_endungen: tuple = AUSSCHLUSS_ENDUNGEN
     nummernmuster: dict = field(default_factory=dict)
     reranker_ordner: str = ""
+    nachsortierung: str = "allein"  # Vorgabe für Sammlungen ohne eigene Einstellung (NACHSORTIERUNG)
+    # Findet die strenge Abfrage (60-%-Regel) weniger Abschnitte, ergänzt eine gelockerte; 0 = aus (Vorgabe: kostete am
+    # BMF-Prüfsatz Treffer, half bei ausformulierten Fallfragen über viele kurze Lehrtexte mit 20)
+    locker_unter: int = 0
     teilwoerter: str = ""  # eigene Teilwortliste (leer = mitgelieferte Liste), Änderung erst nach aufbauen --neu
     synonyme: str = ""  # zusätzliche Synonymdatei (eine Gruppe je Zeile, Begriffe mit ; getrennt)
     ocr: bool = False  # Tesseract für Scans ohne Textebene, nur wenn installiert
@@ -97,7 +118,7 @@ class Konfig:
     ki_schluessel_datei: str = ""  # Schlüssel aus einer Datei außerhalb des Pakets …
     ki_schluessel_variable: str = "DOKUMENTENSUCHE_KI_SCHLUESSEL"  # … oder aus dieser Umgebungsvariable
     ki_api: str = "auto"  # openai (/chat/completions), anthropic (/messages) oder auto (nach Adresse)
-    ki_parameter: dict = field(default_factory=dict)  # zusätzliche Felder der Anfrage, z. B. {think = false}
+    ki_parameter: dict = field(default_factory=dict)  # zusätzliche Felder, z. B. {reasoning_effort = "none"}
     ki_begriffe: bool = True  # KI-Begriffe (ki/begriffe.jsonl) beim Aufbau ins Profil übernehmen
     ki_anfragen_online: bool = False  # eigene Suchanfragen (Vorschläge, Synonyme) auch an eine Online-KI
     suchprotokoll: bool = False  # schwache Suchanfragen lokal merken (für Synonymvorschläge), Vorgabe aus
@@ -109,6 +130,27 @@ class Konfig:
     mcp_port: int = 8766
     synchronisiert: tuple = ()  # Ordner, die mit anderen Rechnern oder einer Cloud abgeglichen werden
     synchron_bestaetigt: bool = False  # Hinweise zu synchronisierten Ordnern gelesen (alternativ `aufbauen --ja`)
+    bedeutung_ordner: str = ""  # eigenes Modell (ONNX); leer = Modell von `zusatz bedeutung`
+    bedeutung_url: str = ""  # stattdessen Endpunkt (…/v1, OpenAI-kompatibel oder Ollama)
+    bedeutung_modell: str = ""  # Modellname am Endpunkt
+    bedeutung_schluessel_variable: str = "DOKUMENTENSUCHE_BEDEUTUNG_SCHLUESSEL"
+    bedeutung_bestaetigt: bool = False  # Endpunkt außerhalb dieses Rechners bestätigt
+    bedeutung_frage_praefix: str = ""  # Vorsatz vor der Frage, falls das Modell am Endpunkt einen verlangt
+    bedeutung_kapitel: bool = False  # Kapitelüberschrift in die Kopfzeile der Vektoren (Umschalten: neu einbetten)
+    # Endpunkt und lokales Modell zusammen: Endpunkt in diesen Stufen, sonst (und als Rückfall) das lokale Modell
+    bedeutung_url_stufen: tuple = ("akku", "laptop", "pc", "max")
+    bedeutung_url_beide: bool = False  # Kandidaten aus Endpunkt UND lokalem Modell (Rangfusion)
+    bedeutung_url_schwach_unter: float = float("-inf")  # „Keine sichere Fundstelle“ unter dieser Ähnlichkeit
+    bedeutung_url_zeitlimit: float = 10.0  # Sekunden je Suchanfrage an den Endpunkt, danach Rückfall
+    # KI-Nachsortierung (Sprachmodell über ki_url): in diesen Stufen, leer = aus
+    reranker_ki_stufen: tuple = ()
+    reranker_ki_modell: str = ""  # leer: das Modell aus ki_modell
+    reranker_ki_kandidaten: int = 20
+    reranker_ki_zeichen: int = 1600  # Text je Abschnitt an die KI (Abschnitte haben rund 1 500 Zeichen)
+    reranker_ki_zeitlimit: float = 30.0  # Sekunden; ein hängender KI-Rechner hält nur die erste Suche so lange auf
+    reranker_ki_schwach_unter: int = 1  # beste Note (0–3) darunter: „Keine sichere Fundstelle“; 0 = aus
+    stufe: str = ""  # Leistungsstufe fest: akku, laptop, pc, max (auch sparsam/stark); leer oder auto = nach Rechner
+    hinweise: list = field(default_factory=list)  # unbekannte oder falsch platzierte Einstellungen
     quelle: str = ""
 
     def synchron_hinweise(self):
@@ -142,6 +184,20 @@ class Konfig:
         if baustein == "ki":
             return bool(self.ki_url) and self.bausteine.get("ki", True)  # ki = false leert ki_url beim Laden
         return self.bausteine.get(baustein, BAUSTEINE[baustein])
+
+    def nachsortierung_fuer(self, namen=None):
+        """Cross-Encoder für eine Suche über diese Sammlungen (None: alle eigenen). Gilt für alle dieselbe Einstellung,
+        dann diese; sonst gemischt (der Cross-Encoder wirkt mit, ordnet aber nicht allein)."""
+        eigene = [s for s in self.sammlungen if s.art != "normen" and (namen is None or s.name in namen)]
+        werte = {s.nachsortierung or self.nachsortierung for s in eigene} or {self.nachsortierung}
+        return werte.pop() if len(werte) == 1 else "gemischt"
+
+    def bruecke_gewichte(self):
+        """{Sammlung: Gewicht} der Sammlungen mit Fragenbrücke (Baustein an, Datei gesetzt, Gewicht > 0)."""
+        if not self.an("fragenbruecke"):
+            return {}
+        return {s.name: s.fragenbruecke_gewicht for s in self.sammlungen
+                if s.fragenbruecke and s.fragenbruecke_gewicht > 0}
 
     def sammlung(self, name):
         for s in self.sammlungen:
@@ -209,7 +265,24 @@ def _ki_stufe(roh, name):
     return stufe
 
 
-def _sammlung(roh, nr):
+def _nachsortierung(wert, wo, vorgabe=""):
+    wert = str(wert if wert is not None else vorgabe).strip().lower()
+    if wert and wert not in NACHSORTIERUNG:
+        raise KonfigFehler(f"{wo}: nachsortierung muss {', '.join(NACHSORTIERUNG)} sein, nicht {wert!r}")
+    return wert
+
+
+def _gewicht(wert, wo):
+    try:
+        zahl = float(wert)
+    except (TypeError, ValueError):
+        zahl = -1.0
+    if not 0 <= zahl <= 10:
+        raise KonfigFehler(f"{wo}: fragenbruecke_gewicht muss eine Zahl von 0 bis 10 sein")
+    return zahl
+
+
+def _sammlung(roh, nr, muster=()):
     name = str(roh.get("name") or "").strip()
     art = roh.get("art", "ordner")
     if not name or not name.replace("-", "").replace("_", "").isalnum():
@@ -225,12 +298,17 @@ def _sammlung(roh, nr):
     korrekturen = str(Path(roh["korrekturen"]).expanduser()) if roh.get("korrekturen") else ""
     return Sammlung(name=name, art=art, pfade=pfade, klasse=roh.get("klasse", "privat"), klassen=klassen,
                     ausschluss_ordner=[str(o).strip("/") for o in roh.get("ausschluss_ordner", [])],
+                    ausschluss_muster=[*muster, *(str(m).lower() for m in roh.get("ausschluss_muster", []))],
                     aktenverzeichnis=_akten(roh.get("aktenverzeichnis"), name),
                     korrekturen=korrekturen,
                     url=roh.get("url", "").rstrip("/"), token_datei=str(Path(token).expanduser()) if token else "",
                     ordner=str(roh.get("ordner", "")),
                     abschnitt_zeichen=max(0, int(roh.get("abschnitt_zeichen", 0))),
-                    ki=_ki_stufe(roh, name), ki_bestaetigt=bool(roh.get("ki_bestaetigt", False)))
+                    ki=_ki_stufe(roh, name), ki_bestaetigt=bool(roh.get("ki_bestaetigt", False)),
+                    fragenbruecke=_pfad(roh.get("fragenbruecke")),
+                    fragenbruecke_gewicht=_gewicht(roh.get("fragenbruecke_gewicht", 0.5), f"Sammlung {name}"),
+                    fragenbruecke_bedeutung=bool(roh.get("fragenbruecke_bedeutung", True)),
+                    nachsortierung=_nachsortierung(roh.get("nachsortierung"), f"Sammlung {name}"))
 
 
 def _pfad(wert):
@@ -255,19 +333,76 @@ def _bausteine(roh, allgemein):
     if "ocr" in allgemein:  # auch unter [allgemein] erlaubt
         aus["ocr"] = allgemein["ocr"]
     for name, wert in roh.items():
-        if name not in BAUSTEINE:
-            raise KonfigFehler(f"[bausteine]: {name} unbekannt (möglich: {', '.join(BAUSTEINE)})")
-        aus[name] = wert
+        if name in BAUSTEINE:  # Unbekanntes meldet schluessel_pruefen als Hinweis
+            aus[name] = wert
     for name, wert in aus.items():
         if not isinstance(wert, bool):
             raise KonfigFehler(f"[bausteine]: {name} = true oder false")
     return aus
 
 
+# Bekannte Einstellungen je Abschnitt (für Hinweise auf Tippfehler und falsch platzierte Zeilen)
+ALLGEMEIN = ("max_datei_mb", "max_zeichen", "max_zeichen_tabelle", "abschnitt_zeichen", "profil_gewicht",
+             "pruefen_minuten", "text_endungen", "ausschluss_endungen", "ausschluss_muster", "reranker_ordner",
+             "synonyme", "teilwoerter", "ocr", "ki_url", "ki_modell", "ki_schluessel_datei", "ki_schluessel_variable",
+             "ki_api", "ki_parameter", "ki_begriffe", "ki_anfragen_online", "suchprotokoll", "nachfuehren",
+             "synchronisierte_ordner", "synchron_bestaetigt", "bedeutung_ordner", "bedeutung_url", "bedeutung_modell",
+             "bedeutung_schluessel_variable", "bedeutung_bestaetigt", "bedeutung_frage_praefix", "bedeutung_kapitel",
+             "bedeutung_url_stufen", "bedeutung_url_beide", "bedeutung_url_schwach_unter", "bedeutung_url_zeitlimit",
+             "reranker_ki_stufen", "reranker_ki_modell", "reranker_ki_kandidaten", "reranker_ki_zeichen",
+             "reranker_ki_zeitlimit", "reranker_ki_schwach_unter", "stufe", "nachsortierung", "locker_unter")
+SAMMLUNG = ("name", "art", "pfade", "klasse", "klassen", "ausschluss_ordner", "ausschluss_muster", "aktenverzeichnis",
+            "korrekturen", "url", "token_datei", "ordner", "abschnitt_zeichen", "ki", "ki_erlaubt", "ki_bestaetigt",
+            "fragenbruecke", "fragenbruecke_gewicht", "fragenbruecke_bedeutung", "nachsortierung")
+SERVER = ("adresse", "hosts", "web_port", "mcp_port")
+ABSCHNITTE = {"allgemein": ALLGEMEIN, "bausteine": tuple(BAUSTEINE), "server": SERVER, "nummern": ("muster",),
+              "sammlung": SAMMLUNG}
+_NAMEN = {"allgemein": "[allgemein]", "bausteine": "[bausteine]", "server": "[server]", "nummern": "[nummern]",
+          "sammlung": "[[sammlung]]"}
+
+
+def _vorschlag(schluessel, hier):
+    """Wo gehört der Schlüssel hin? -> „[allgemein] max_zeichen“ oder ähnlicher Name, sonst ""."""
+    passend = [a for a, namen in ABSCHNITTE.items() if schluessel in namen and a != hier]
+    if passend:
+        return f"{_NAMEN[passend[0]]} {schluessel}"
+    kandidaten = {f"{_NAMEN[a]} {n}": n for a, namen in ABSCHNITTE.items() for n in namen}
+    nahe = difflib.get_close_matches(schluessel, list(kandidaten.values()), n=1, cutoff=0.75)
+    if not nahe:
+        return ""
+    eigene = ABSCHNITTE.get(hier, ())
+    abschnitt = hier if nahe[0] in eigene else next(a for a, namen in ABSCHNITTE.items() if nahe[0] in namen)
+    return f"{_NAMEN[abschnitt]} {nahe[0]}"
+
+
+def _hinweis(schluessel, wo, hier):
+    vorschlag = _vorschlag(schluessel, hier)
+    bekannt = any(schluessel in namen for namen in ABSCHNITTE.values())
+    text = f"Einstellung „{schluessel}“ {wo} " + ("steht an der falschen Stelle und wird nicht verwendet."
+                                                   if bekannt else "ist unbekannt und wird nicht verwendet.")
+    return text + (f" Meinten Sie {vorschlag}?" if vorschlag else "")
+
+
+def schluessel_pruefen(roh):
+    """Hinweise auf unbekannte oder falsch platzierte Einstellungen (keine Sperre: sie werden nur nicht verwendet)."""
+    aus = [_hinweis(schluessel, "als eigener Abschnitt" if isinstance(wert, dict) else "vor dem ersten Abschnitt", "")
+           for schluessel, wert in roh.items() if schluessel not in ABSCHNITTE]
+    for abschnitt in ("allgemein", "bausteine", "server", "nummern"):
+        inhalt = roh.get(abschnitt)
+        aus += [_hinweis(schluessel, f"unter {_NAMEN[abschnitt]}", abschnitt)
+                for schluessel in (inhalt if isinstance(inhalt, dict) else ())
+                if schluessel not in ABSCHNITTE[abschnitt]]
+    for nr, sammlung in enumerate(roh.get("sammlung", []), 1):
+        aus += [_hinweis(schluessel, f"in der Sammlung {sammlung.get('name') or nr}", "sammlung")
+                for schluessel in sammlung if schluessel not in SAMMLUNG]
+    return aus
+
+
 def aus_text(text, ordner, quelle="", umgebung=None):
     roh = tomllib.loads(text)
     allgemein = roh.get("allgemein", {})
-    sammlungen = [_sammlung(s, i) for i, s in enumerate(roh.get("sammlung", []), 1)]
+    muster = [str(m).lower() for m in allgemein.get("ausschluss_muster", [])]
+    sammlungen = [_sammlung(s, i, muster) for i, s in enumerate(roh.get("sammlung", []), 1)]
     if len({s.name for s in sammlungen}) != len(sammlungen):
         raise KonfigFehler("Sammlungsnamen doppelt")
     bausteine = _bausteine(roh.get("bausteine", {}), allgemein)
@@ -278,7 +413,8 @@ def aus_text(text, ordner, quelle="", umgebung=None):
     return Konfig(
         sammlungen=sammlungen, datenordner=ordner,
         max_datei_mb=float(allgemein.get("max_datei_mb", 64)),
-        max_zeichen=int(allgemein.get("max_zeichen", 400_000)),
+        max_zeichen=max(0, int(allgemein.get("max_zeichen", 10_000_000))),
+        max_zeichen_tabelle=max(0, int(allgemein.get("max_zeichen_tabelle", 1_000_000))),
         abschnitt_zeichen=max(300, int(allgemein.get("abschnitt_zeichen", 1500))),
         profil_gewicht=float(allgemein.get("profil_gewicht", 2.0)),
         pruefen_minuten=int(allgemein.get("pruefen_minuten", 10)),
@@ -286,6 +422,8 @@ def aus_text(text, ordner, quelle="", umgebung=None):
         ausschluss_endungen=endungen("ausschluss_endungen", AUSSCHLUSS_ENDUNGEN),
         nummernmuster=dict(roh.get("nummern", {}).get("muster", {})),
         reranker_ordner=_pfad(allgemein.get("reranker_ordner")),
+        nachsortierung=_nachsortierung(allgemein.get("nachsortierung"), "[allgemein]", "allein") or "allein",
+        locker_unter=max(0, int(allgemein.get("locker_unter", 0))),
         synonyme=_pfad(allgemein.get("synonyme")),
         teilwoerter=_pfad(allgemein.get("teilwoerter")),
         ocr=bausteine["ocr"], bausteine=bausteine,
@@ -303,7 +441,52 @@ def aus_text(text, ordner, quelle="", umgebung=None):
         nachfuehren=bool(allgemein.get("nachfuehren", True)),
         synchronisiert=synchronisierte_ordner(umgebung, allgemein.get("synchronisierte_ordner", [])),
         synchron_bestaetigt=bool(allgemein.get("synchron_bestaetigt", False)),
+        bedeutung_ordner=_pfad(allgemein.get("bedeutung_ordner")),
+        bedeutung_url=_ki_url(allgemein.get("bedeutung_url", "")),
+        bedeutung_modell=str(allgemein.get("bedeutung_modell", "")),
+        bedeutung_schluessel_variable=str(allgemein.get("bedeutung_schluessel_variable")
+                                          or "DOKUMENTENSUCHE_BEDEUTUNG_SCHLUESSEL"),
+        bedeutung_bestaetigt=bool(allgemein.get("bedeutung_bestaetigt", False)),
+        bedeutung_frage_praefix=str(allgemein.get("bedeutung_frage_praefix", "")),
+        bedeutung_kapitel=bool(allgemein.get("bedeutung_kapitel", False)),
+        bedeutung_url_stufen=_stufen(allgemein.get("bedeutung_url_stufen", ["akku", "laptop", "pc", "max"]),
+                                     "bedeutung_url_stufen"),
+        bedeutung_url_beide=bool(allgemein.get("bedeutung_url_beide", False)),
+        bedeutung_url_schwach_unter=float(allgemein.get("bedeutung_url_schwach_unter", float("-inf"))),
+        bedeutung_url_zeitlimit=max(0.5, float(allgemein.get("bedeutung_url_zeitlimit", 10))),
+        reranker_ki_stufen=_stufen(allgemein.get("reranker_ki_stufen", []), "reranker_ki_stufen"),
+        reranker_ki_modell=str(allgemein.get("reranker_ki_modell", "")),
+        reranker_ki_kandidaten=min(50, max(2, int(allgemein.get("reranker_ki_kandidaten", 20)))),
+        reranker_ki_zeichen=min(4000, max(100, int(allgemein.get("reranker_ki_zeichen", 1600)))),
+        reranker_ki_zeitlimit=max(1.0, float(allgemein.get("reranker_ki_zeitlimit", 30))),
+        reranker_ki_schwach_unter=min(3, max(0, int(allgemein.get("reranker_ki_schwach_unter", 1)))),
+        stufe=_stufe(allgemein.get("stufe", "")),
+        hinweise=schluessel_pruefen(roh),
         quelle=quelle)
+
+
+def _stufen(werte, schluessel):
+    """Liste von Stufen (auch sparsam/stark) -> Tupel der Stufennamen."""
+    from .leistung import stufe_von
+    if isinstance(werte, str):
+        werte = [werte]
+    aus = []
+    for wert in werte:
+        name = stufe_von(str(wert))
+        if name is None:
+            raise KonfigFehler(f"[allgemein] {schluessel}: nur akku, laptop, pc, max, nicht {wert!r}")
+        aus.append(name)
+    return tuple(dict.fromkeys(aus))
+
+
+def _stufe(wert):
+    from .leistung import ALT, STUFEN  # leistung braucht nur die Standardbibliothek
+    wert = str(wert or "").strip().lower()
+    if wert in ("", "auto"):
+        return ""
+    if wert not in STUFEN and wert not in ALT:
+        raise KonfigFehler(f"[allgemein] stufe: auto, {', '.join(STUFEN)} (oder sparsam/stark), nicht {wert!r}")
+    return wert
 
 
 def laden(pfad=None, umgebung=None):

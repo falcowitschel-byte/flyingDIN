@@ -88,7 +88,7 @@ class TestZusatz(unittest.TestCase):
     def test_liste_und_info_ohne_download(self):
         zeilen = []
         self.assertEqual(zusatz.ausfuehren(self.k, "liste", melden=zeilen.append), 0)
-        self.assertEqual(len(zeilen), 5)
+        self.assertEqual(len(zeilen), 6)
         for name in ("tesseract", "paperless", "sprachmodell"):
             zeilen.clear()
             self.assertEqual(zusatz.ausfuehren(self.k, name, melden=zeilen.append), 0)
@@ -134,7 +134,8 @@ class TestZusatz(unittest.TestCase):
         klein = json.loads((ziel / "tokenizer.json").read_text())
         self.assertNotIn("▁ungenutzt", [s for s, _ in klein["model"]["vocab"]])
         import onnx
-        tabelle = [t for t in onnx.load(str(ziel / "model.onnx")).graph.initializer if t.name == "emb"][0]
+        tabelle = [t for t in onnx.load(str(ziel / "model.onnx")).graph.initializer
+                   if t.name.startswith("emb") and t.dims][0]  # nach int8: emb_quantized
         self.assertEqual(tabelle.dims[0], behalten)
         a, _ = rerank.laden(str(voll), 1)
         b, _ = rerank.laden(str(ziel), 1)

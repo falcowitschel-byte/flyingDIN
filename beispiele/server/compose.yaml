@@ -11,7 +11,7 @@
 # Wer die Suche im Netz anbietet, setzt DOKUMENTENSUCHE_TOKEN.
 x-dokumentensuche: &gemeinsam
   build: { context: ../.., dockerfile: beispiele/server/Dockerfile }
-  image: dokumentensuche:0.1.0
+  image: dokumentensuche:0.2.7
   environment:
     DOKUMENTENSUCHE_TOKEN: ${DOKUMENTENSUCHE_TOKEN:-}
   volumes:

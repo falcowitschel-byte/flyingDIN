@@ -3,6 +3,9 @@ KONZEPT.md
 STATUS.md
 AENDERUNGEN.md
 pilot/
+# Betrieb auf dem eigenen Server und Agentenregeln (interne Pfade)
+betrieb/
+REGELN-AGENTEN.md
 # Erzeugtes, Umgebungen
 dist/
 wheelhouse/

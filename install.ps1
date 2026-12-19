@@ -6,8 +6,9 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1            (mit Internet von PyPI, mit Prüfsummen)
 #   … -Mcp                                                            (zusätzlich MCP-Server)
 #   … -Reranker                                                       (zusätzlich Nachsortierung)
+#   … -Semantik                                                       (zusätzlich Bedeutungssuche)
 # Ohne Schalter nur der Kern (tantivy, pypdfium2): Kommandozeile und Weboberfläche.
-param([string]$Wheelhouse = "", [switch]$Mcp, [switch]$Reranker)
+param([string]$Wheelhouse = "", [switch]$Mcp, [switch]$Reranker, [switch]$Semantik)
 $ErrorActionPreference = "Stop"
 $Paket = $PSScriptRoot
 $Venv = if ($env:DOKUMENTENSUCHE_VENV) { $env:DOKUMENTENSUCHE_VENV } else { Join-Path $env:LOCALAPPDATA "dokumentensuche\venv" }
@@ -19,6 +20,8 @@ $Python = Join-Path $Venv "Scripts\python.exe"
 $Sperren = @("-r", (Join-Path $Paket "requirements.lock"))
 if ($Mcp) { $Sperren += @("-r", (Join-Path $Paket "requirements-mcp.lock")) }
 if ($Reranker) { $Sperren += @("-r", (Join-Path $Paket "requirements-reranker.lock")) }
+# gleiche Pakete wie der Reranker: Sperrdatei nur einmal angeben
+if ($Semantik -and -not $Reranker) { $Sperren += @("-r", (Join-Path $Paket "requirements-semantik.lock")) }
 $Pip = @("-m", "pip", "install", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:")
 
 if ($Wheelhouse) {

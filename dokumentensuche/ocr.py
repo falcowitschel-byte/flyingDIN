@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from itertools import islice
 
-from .text import GEKUERZT, Inhalt, pdf_seiten, saeubern
+from .text import Inhalt, pdf_seiten, saeubern
 
 AUFLOESUNG = 300  # dpi für die Texterkennung
 SPRACHEN = "deu+eng"
@@ -78,7 +78,7 @@ def _erkennen_stapelweise(bilder, pool, erkennen, faeden, inhalt, grenze):
             text = saeubern(auftrag.result())
             inhalt.seiten.append((nr, text))
             zahl += len(text)
-    inhalt.fehler = f"{GEKUERZT} nach Seite {inhalt.seiten[-1][0]}"
+    inhalt.gekuerzt = f"nach Seite {inhalt.seiten[-1][0]}" + (f" von {inhalt.seitenzahl}" if inhalt.seitenzahl else "")
 
 
 def pdf_erkennen(pfad, grenze, erkennen=None, faeden=1):
@@ -116,6 +116,7 @@ def pdftotext(pfad, grenze, programm=None, ausfuehren=subprocess.run):
         inhalt.seiten.append((nr, text))
         zahl += len(text)
         if zahl > grenze:
+            inhalt.gekuerzt = f"nach Seite {nr}"
             break
     return inhalt if inhalt.zeichen() else None
 

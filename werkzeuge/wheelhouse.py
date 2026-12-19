@@ -5,8 +5,8 @@
 Aufruf auf einem Rechner mit Internet:
     python3 werkzeuge/wheelhouse.py dist linux       # manylinux x86_64, Python 3.12
     python3 werkzeuge/wheelhouse.py dist windows     # win_amd64, Python 3.12
-    python3 werkzeuge/wheelhouse.py dist linux [--mcp] [--reranker]
-Ergebnis: dist/dokumentensuche-<version>-wheelhouse-<plattform>[-mcp][-reranker].zip und .sha256.
+    python3 werkzeuge/wheelhouse.py dist linux [--mcp] [--reranker] [--semantik]
+Ergebnis: dist/dokumentensuche-<version>-wheelhouse-<plattform>[-mcp][-reranker][-semantik].zip und .sha256.
 Jede Datei wird gegen requirements*.lock geprüft (pip --require-hashes). Danach löst eine Probeinstallation ohne
 Netz (pip --dry-run --no-index) alle Abhängigkeiten aus dem Wheelhouse auf; fehlt eine in den Sperrdateien, bricht
 der Bau ab.
@@ -41,7 +41,8 @@ def gilt(marker, umgebung):
     return gleich if m.group(2) == "==" else not gleich
 
 
-EXTRAS = ("mcp", "reranker")  # optionale Bausteine mit eigener Sperrdatei
+EXTRAS = ("mcp", "reranker", "semantik")  # optionale Bausteine mit eigener Sperrdatei
+GLEICH = {"semantik": "reranker"}  # gleiche Pakete: Sperrdatei nur einmal auflösen
 
 
 def auswahl(sperrdatei, umgebung):
@@ -74,8 +75,10 @@ def bauen(ziel, plattform, extras=(), ausfuehren=subprocess.run):
     with tempfile.TemporaryDirectory() as tmp:
         ordner = Path(tmp) / name
         sperren = ["requirements.lock"] + [f"requirements-{e}.lock" for e in extras]
+        aufloesen = [d for d in sperren if not any(d == f"requirements-{e}.lock" and GLEICH[e] in extras
+                                                   for e in GLEICH)]
         anforderungen = []
-        for datei in sperren:
+        for datei in aufloesen:
             anf = Path(tmp) / datei
             anf.write_text(auswahl(PAKET / datei, p["umgebung"]), encoding="utf-8")
             anforderungen += ["-r", str(anf)]

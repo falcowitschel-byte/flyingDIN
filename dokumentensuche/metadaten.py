@@ -3,7 +3,8 @@
 """Dokumentart und Metadaten ohne KI: aus Dateiname, Ordnerkette und erster Seite.
 
 Dokumentarten: Norm, Entwurf, Beiblatt, Berichtigung, Änderung (Normen und Regelwerke), Gesetz/Verordnung,
-Förderrichtlinie, Merkblatt, Formular, Akte, Dokument. Erkennungsfehler lassen sich je Sammlung mit einer
+Verwaltungsvorschrift, Förderrichtlinie, Merkblatt, Formular, Akte, Dokument. Bei Gesetzen, Verwaltungsvorschriften und
+anderen Dokumenten gilt als Ausgabe vorrangig der „Stand“ bzw. „zuletzt geändert“, nicht das Datum der Erstfassung. Erkennungsfehler lassen sich je Sammlung mit einer
 Korrekturdatei (CSV) überschreiben, siehe korrekturen_laden().
 """
 import csv
@@ -29,6 +30,12 @@ JAHR_NAME = re.compile(r"(?<![\d-])((?:19|20)\d{2})(?![\d-])")
 MONATE = {"januar": 1, "jänner": 1, "februar": 2, "märz": 3, "maerz": 3, "april": 4, "mai": 5, "juni": 6,
           "juli": 7, "august": 8, "september": 9, "oktober": 10, "november": 11, "dezember": 12}
 MONAT_JAHR = re.compile(r"\b(" + "|".join(MONATE) + r")\s+((?:19|20)\d{2})\b", re.I)
+_MONAT = "(" + "|".join(MONATE) + ")"
+_DATUM_LANG = rf"(?:\d{{1,2}}\.\s*)?{_MONAT}\s+((?:19|20)\d{{2}})"  # 13. November 2026, November 2026
+_DATUM_ZAHL = r"(?:\d{1,2}\.\s*)?(\d{1,2})[./]\s*((?:19|20)\d{2})"  # 31.12.2024, 01/2024
+# „Stand 13. November 2026“, „Stand: 01/2024“, „nach dem Stand zum 31. Dezember 2025“, „zuletzt … geändert … vom …“
+STAND = re.compile(rf"\bStand(?:\s+(?:vom|zum|per))?\s*:?\s*(?:{_DATUM_LANG}|{_DATUM_ZAHL})"
+                   rf"|zuletzt\s+(?:durch|geändert|ergänzt)[^.;]{{0,250}}?\bvom\s+{_DATUM_LANG}", re.I)
 PARAGRAF = re.compile(r"(?m)^\s*§\s*\d+[a-z]?\b")
 # Kurznamen von Gesetzen, Verordnungen und Förderrichtlinien: Kurzname -> Schreibweisen im Text/Dateinamen
 GESETZE = {
@@ -39,6 +46,8 @@ GESETZE = {
     "EEWärmeG": ("EEWärmeG", "EEWaermeG", "Erneuerbare-Energien-Wärmegesetz"),
     "WSchV": ("WSchV", "WaermeschutzV", "Wärmeschutzverordnung", "WärmeschutzV"),
     "HeizkostenV": ("HeizkostenV", "Heizkostenverordnung"),
+    "UStAE": ("UStAE", "Umsatzsteuer-Anwendungserlass"),
+    "UStG": ("UStG", "Umsatzsteuergesetz"),
     BEG_EM: (BEG_EM, "BEG-EM", "BEG_EM", "Einzelmaßnahmen"),
     BEG_WG: (BEG_WG, "BEG-WG", "BEG_WG", "Wohngebäude"),
     BEG_NWG: (BEG_NWG, "BEG-NWG", "BEG_NWG", "Nichtwohngebäude"),
@@ -93,10 +102,26 @@ def _zusatz(name):
     return "", "Norm"
 
 
+def stand_aus_text(text):
+    """Neuester „Stand“ bzw. „zuletzt geändert“ im Text als JJJJ-MM, sonst ""."""
+    daten = []
+    for m in STAND.finditer(text):
+        monat_name, jahr_lang, monat_zahl, jahr_zahl, monat_z, jahr_z = m.groups()
+        if monat_name or monat_z:
+            name = (monat_name or monat_z).lower()
+            daten.append(f"{jahr_lang or jahr_z}-{MONATE[name]:02d}")
+        elif monat_zahl and 1 <= int(monat_zahl) <= 12:
+            daten.append(f"{jahr_zahl}-{int(monat_zahl):02d}")
+    return max(daten, default="")
+
+
 def _ausgabe(name, erste_seite, kern, kopfzeilen=""):
-    """Ausgabe JJJJ-MM: Dateiname, Kopfzeile der Folgeseiten (DIN 1946-6:2009-05), Deckblatt (Mai 2009)."""
+    """Ausgabe JJJJ-MM: Dateiname, Kopfzeile der Folgeseiten (DIN 1946-6:2009-05), Deckblatt (Mai 2009).
+    Ohne Normnummer zählt vor dem Deckblattdatum der Stand („Stand 13. November 2026“, „zuletzt geändert …“)."""
     if m := AUSGABE_NAME.search(name):
         return f"{m.group(1)}-{m.group(2)}", "Dateiname"
+    if not kern and (stand := stand_aus_text(erste_seite[:3000])):
+        return stand, "Stand"
     eigene = re.compile(rf"(?<!\d){kern}(?:-\d{{1,3}})?(?:\s*Beiblatt\s*\d*|\s*Berichtigung\s*\d*)?\s*:\s*"
                         r"((?:19|20)\d{2})-(0[1-9]|1[0-2])") if kern else None
     if eigene and (m := eigene.search(kopfzeilen)):
@@ -135,13 +160,19 @@ def gesetzesverweise(text):
 
 def _sonstige_art(name, text):
     klein = name.lower()
-    if re.search(r"richtlinie|foerderrichtlinie|förderrichtlinie", klein) and re.search(
+    if re.search(r"richtlinie|\brili\b", klein) and re.search(
             r"förder|foerder|beg", klein + " " + text[:3000].lower()):
         return "Förderrichtlinie"
     if re.search(r"merkblatt|infoblatt|informationsblatt|faq|leitfaden|hinweise|übersicht|uebersicht", klein):
         return "Merkblatt"
     if re.search(r"formular|antrag|erklärung|erklaerung|bestätigung|bestaetigung|vordruck", klein):
         return "Formular"
+    if re.search(r"Förderrichtlinie|Richtlinie\s+(?:für\s+die|zur)\s+(?:Bundes)?[Ff]örderung", text[:1500]):
+        return "Förderrichtlinie"
+    if re.search(r"anwendungserlass|verwaltungsvorschrift|bmf[\s_-]?schreiben|\bustae\b", klein) or re.search(
+            r"Verwaltungsvorschrift|Verwaltungsregelung|Anwendungserlass|Bundesministerium der Finanzen.{0,600}\bGZ\b",
+            text[:3000], re.S):
+        return "Verwaltungsvorschrift"
     if len(PARAGRAF.findall(text)) >= 5 or re.search(r"gesetz|verordnung|\bbanz\b|bgbl", klein):
         return "Gesetz/Verordnung"
     return ""

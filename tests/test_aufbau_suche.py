@@ -109,6 +109,18 @@ class TestSuche(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(self.k.datenordner).st_mode), 0o700)
         for stand in Path(self.k.datenordner).glob("stand-*"):
             self.assertEqual(stat.S_IMODE(os.stat(stand).st_mode), 0o700)
+        self.assertNotIn("betrieb", s)
+
+    def test_status_betrieb(self):
+        datei = Path(self.k.datenordner) / "betrieb.json"
+        try:
+            datei.write_text('{"ergebnis": "übersprungen", "grund": "wenig Speicher"}', encoding="utf-8")
+            self.assertEqual(self.d.status()["betrieb"]["ergebnis"], "übersprungen")
+            for kaputt in ("kein json", "[1, 2]"):
+                datei.write_text(kaputt, encoding="utf-8")
+                self.assertNotIn("betrieb", self.d.status())
+        finally:
+            datei.unlink(missing_ok=True)
 
 
 class TestNachfuehren(unittest.TestCase):
@@ -132,6 +144,10 @@ class TestNachfuehren(unittest.TestCase):
         self.assertIn("Datenbank vorbereiten: 3 neue oder geänderte Dateien", hinweis)
         z = Aufbau(self.k).ausfuehren()
         self.assertEqual((z["neu"], z["geaendert"], z["entfernt"]), (1, 1, 1))
+        lauf = self.d.status()["letzter_lauf"]
+        self.assertEqual((lauf["neu"], lauf["geaendert"], lauf["entfernt"], lauf["fehler"], lauf["neu_gebaut"]),
+                         (1, 1, 1, 0, False))
+        self.assertEqual(lauf["sammlungen"], [s.name for s in self.k.sammlungen])
         self.assertEqual(aufbau.aktueller_stand(self.k.datenordner).name, stand_vorher, "im selben Stand")
         self.assertEqual(self.d.suchen("Zuluftventilator")["treffer"][0]["pfad"].split("/")[-1],
                          "Neue Verordnung.txt")
@@ -139,6 +155,26 @@ class TestNachfuehren(unittest.TestCase):
         self.assertFalse(any(t["pfad"].endswith("4108-3_2018-10.pdf")
                              for t in self.d.suchen("Feuchteschutz Glaser", anzahl=20)["treffer"]))
         self.assertNotIn("hinweis", self.d.stand())
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                     "Rechte nur unter Linux, nicht als root")
+    def test_unlesbare_datei(self):
+        gesperrt = self.o.datei("recht/Gesperrter Bescheid.txt", "Bescheid mit Geheimwort Quellentrennung")
+        gesperrt.chmod(0)
+        try:
+            z = Aufbau(self.k).ausfuehren()
+            self.assertEqual((z["neu"], z["fehler"]), (1, 1))
+            self.assertEqual(aufbau.pruefen(self.k)["ausstehend"], 0, "zählt nicht als ausstehend")
+            t = self.d.suchen("Gesperrter Bescheid")["treffer"][0]
+            self.assertTrue(t["pfad"].endswith("Gesperrter Bescheid.txt"))
+            self.assertIn("Lesefehler: nicht lesbar", " ".join(t["hinweise"]))
+            z = Aufbau(self.k).ausfuehren()
+            self.assertEqual((z["neu"], z["geaendert"], z["fehler"]), (0, 0, 1), "nicht erneut geschrieben")
+        finally:
+            gesperrt.chmod(0o600)
+        z = Aufbau(self.k).ausfuehren()
+        self.assertEqual((z["geaendert"], z["fehler"]), (1, 0), "lesbar geworden: wird gelesen")
+        self.assertTrue(self.d.suchen("Quellentrennung")["treffer"])
 
     def test_neu_bauen_schaltet_um(self):
         alt = aufbau.aktueller_stand(self.k.datenordner)

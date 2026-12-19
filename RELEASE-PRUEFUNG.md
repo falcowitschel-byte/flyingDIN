@@ -23,9 +23,10 @@ Ein offener Punkt hält die Veröffentlichung auf.
 
 ## 2. Abhängigkeiten
 
-- [ ] `requirements.lock`, `requirements-mcp.lock` und `requirements-reranker.lock` mit `werkzeuge/sperren.py`
+- [ ] `requirements.lock`, `requirements-mcp.lock`, `requirements-reranker.lock` und `requirements-semantik.lock`
+      mit `werkzeuge/sperren.py`
       erzeugt; jede Zeile mit `--hash`; Installer nutzen `--require-hashes --only-binary=:all:`.
-- [ ] `pip-audit --strict -r` für alle drei Locks: keine bekannten Lücken.
+- [ ] `pip-audit --strict -r` für alle Locks: keine bekannten Lücken.
 - [ ] OSV-Scanner (`osv-scanner scan --lockfile requirements.lock`) als zweite Quelle.
 - [ ] Wheelhouses neu gebaut (`werkzeuge/wheelhouse.py linux|windows [--mcp] [--reranker]`), `.sha256` beigelegt,
       Installation ohne Netz geprüft (Linux: `unshare -rn ./install.sh <zip>`, je Wheelhouse einzeln; Windows:

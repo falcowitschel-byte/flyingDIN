@@ -110,7 +110,8 @@ def main(argv=None):
     else:
         mengen = aus_ordnern(args.ordner)
     liste, dokumente = auswaehlen(mengen, args.anzahl, args.min_dokumente)
-    kopf = ["Teilwortliste der Dokumentensuche, erzeugt mit werkzeuge/teilwoerter.py",
+    kopf = ["SPDX-License-Identifier: AGPL-3.0-or-later", "SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH",
+            "Teilwortliste der Dokumentensuche, erzeugt mit werkzeuge/teilwoerter.py",
             f"{len(liste)} Wörter aus {dokumente} Dokumenten, mindestens {args.min_dokumente} Dokumente je Wort"]
     if args.herkunft:
         kopf.append(f"Herkunft: {args.herkunft}")

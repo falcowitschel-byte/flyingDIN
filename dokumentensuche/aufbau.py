@@ -12,10 +12,11 @@ import os
 import re
 import shutil
 import time
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from . import index as idx
-from . import leistung, metadaten, profil, text, zerlegung
+from . import bedeutung, fragenbruecke, ki, leistung, metadaten, profil, text, zerlegung
 from .nummern import finden, muster_mit
 from .profil import Aktenverzeichnis
 from .quellen import NormenAdapter, quelle_fuer
@@ -104,6 +105,9 @@ class Verarbeiter:
             self.akten = Aktenverzeichnis(a["datei"], sammlung.pfade[0] if sammlung.pfade else "",
                                           a["ordner_spalte"], a["nummer_spalte"], a["felder"], a["trennzeichen"])
         self.ki = profil.ki_begriffe(Path(konfig.datenordner) / "ki" / "begriffe.jsonl") if konfig.ki_begriffe else {}
+        self.bruecke = None
+        if konfig.an("fragenbruecke") and sammlung.fragenbruecke:
+            self.bruecke = fragenbruecke.laden(sammlung.fragenbruecke)
         self.ocr = None
         if konfig.ocr:
             from . import ocr
@@ -113,14 +117,21 @@ class Verarbeiter:
     def inhalt(self, eintrag, quelle):
         if self.sammlung.art == "paperless":
             return quelle.lesen(eintrag)
+        grenze = text.grenze_fuer(eintrag.endung, self.konfig.max_zeichen, self.konfig.max_zeichen_tabelle)
         if eintrag.endung not in self.konfig.text_endungen or eintrag.groesse > self.konfig.max_datei_mb * 2**20:
             inhalt = text.Inhalt()
         else:
-            inhalt = text.lesen(eintrag.pfad, eintrag.endung, self.konfig.max_zeichen)
+            inhalt = text.lesen(eintrag.pfad, eintrag.endung, grenze)
         if self.ocr and eintrag.groesse <= self.konfig.max_datei_mb * 2**20:
-            inhalt = self.ocr.lesen(eintrag.pfad, eintrag.endung, self.konfig.max_zeichen, inhalt,
-                                         self.ocr_faeden) or inhalt
+            inhalt = self.ocr.lesen(eintrag.pfad, eintrag.endung, grenze, inhalt, self.ocr_faeden) or inhalt
         return inhalt
+
+    def grenze_text(self, endung):
+        """Für Warnungen: welche Einstellung hat gegriffen?"""
+        if endung in text.TABELLEN and self.konfig.max_zeichen_tabelle and (
+                not self.konfig.max_zeichen or self.konfig.max_zeichen_tabelle < self.konfig.max_zeichen):
+            return f"max_zeichen_tabelle = {self.konfig.max_zeichen_tabelle}"
+        return f"max_zeichen = {self.konfig.max_zeichen}"
 
     def dokument(self, nr, eintrag, inhalt):
         """-> (meta, abschnitte für den Index, nummern, verweise)"""
@@ -136,6 +147,8 @@ class Verarbeiter:
                                   normen=self.konfig.an("normen"))
         meta = metadaten.korrigieren(rel, meta, self.korrekturen)
         titel = self._titel(meta, inhalt, rel)
+        if inhalt.absender and not meta.get("kern") and inhalt.titel.strip():
+            meta["bezeichnung"] = titel  # E-Mail: in Listen der Betreff statt der Dateinummer
         datum = inhalt.datum or text.datum_aus_name(PurePosixPath(rel).name) or text.datum_aus_zeit(eintrag.mtime)
         nummern = self._nummern(rel, volltext, werte, meta)
         verweise = []
@@ -147,15 +160,19 @@ class Verarbeiter:
         meta.update(sammlung=self.sammlung.name, pfad=eintrag.pfad, rel=rel, groesse=eintrag.groesse,
                     mtime=eintrag.mtime, endung=eintrag.endung, klasse=self.sammlung.klasse_fuer(rel), titel=titel,
                     datum=datum, seiten=max((s for s, _ in inhalt.seiten), default=0), abschnitte=len(teile),
-                    akte=werte, fehler=inhalt.fehler)
+                    akte=werte, fehler=inhalt.fehler, gekuerzt=inhalt.gekuerzt, absender=inhalt.absender)
         bezeichnung, titeltext, pfadtext = self._indexfelder(meta, rel, titel, erste, werte)
         gemeinsam = {"bezeichnung": bezeichnung, "titel": titeltext, "pfad": pfadtext, "profil": profiltext,
                      "dok": str(nr), "sammlung": self.sammlung.name, "dokumentart": meta["dokumentart"],
                      "klasse": meta["klasse"], "endung": eintrag.endung, "nummern": [n for n, _ in nummern],
                      "kern": meta.get("kern"), "teil": meta.get("teil"), "datum": datum}
-        abschnitte = [gemeinsam | {"text": inhalt_text, "seite": seite, "abschnitt": i,
+        kapitel = text.kapitel([t for _, t in teile])
+        bruecke = [self.bruecke.text(rel, i, t) if self.bruecke else "" for i, (_, t) in enumerate(teile)]
+        abschnitte = [gemeinsam | {"text": inhalt_text, "seite": seite, "abschnitt": i, fragenbruecke.FELD: bruecke[i],
                                    "daten": {"dok": nr, "seite": seite, "abschnitt": i, "text": inhalt_text,
-                                             "verzeichnis": profil.ist_verzeichnis(inhalt_text)}}
+                                             "verzeichnis": profil.ist_verzeichnis(inhalt_text)}
+                                   | ({"kapitel": kapitel[i]} if kapitel[i] else {})
+                                   | ({fragenbruecke.FELD: bruecke[i]} if bruecke[i] else {})}
                       for i, (seite, inhalt_text) in enumerate(teile)]
         return meta, abschnitte, sorted(nummern), verweise
 
@@ -163,6 +180,8 @@ class Verarbeiter:
     def _titel(meta, inhalt, rel):
         if meta.get("kern") and not meta.get("titel"):
             return meta["bezeichnung"]
+        if inhalt.absender and inhalt.titel.strip():  # E-Mail: Betreff statt Dateiname
+            return inhalt.titel.strip()[:200]
         return (meta.get("titel") or (inhalt.titel if text.titel_brauchbar(inhalt.titel) else "")
                 or PurePosixPath(rel).stem.replace("_", " "))
 
@@ -231,7 +250,10 @@ class Aufbau:
         leistung.einstellen(konfig)
         zerlegung.einstellen(konfig.teilwoerter)
         self.modus = modus or leistung.modus()
-        self.zahlen = {"neu": 0, "geaendert": 0, "unveraendert": 0, "entfernt": 0, "fehler": 0, "abschnitte": 0}
+        self.zahlen = {"neu": 0, "geaendert": 0, "unveraendert": 0, "entfernt": 0, "fehler": 0, "abschnitte": 0,
+                       "gekuerzt": 0}
+        self.gekuerzt = []  # [(rel, wo)] für die Zusammenfassung
+        self.nachlesen = set()  # Dokumente, die wegen höherer Zeichengrenze neu gelesen werden
 
     def ausfuehren(self, neu=False, nur=None):
         ordner = Path(self.konfig.datenordner)
@@ -244,10 +266,14 @@ class Aufbau:
                 if z.meta("schema") != idx.SCHEMA_VERSION:
                     umschalten = True
                 z.schliessen()
+            if not umschalten and self._bruecke_braucht_neubau(stand):
+                self.melden("Fragenbrücke: der Index stammt aus einer Version ohne dieses Feld und wird neu gebaut")
+                umschalten = True
             if umschalten:
                 stand = _neuer_stand(ordner)
             self._drosseln()
             zustand = Zustand(stand / ZUSTAND_DATEI)
+            self._grenzen_pruefen(zustand)
             aufbau = self.modus["aufbau"]
             schreiber = idx.Schreiber(stand / "index", aufbau["faeden"], aufbau["heap_mb"])
             try:
@@ -261,9 +287,14 @@ class Aufbau:
                 self.melden("Verknüpfungen und Register …")
                 verknuepfen(zustand, verweise=self.konfig.an("verknuepfungen"),
                             register=self.konfig.an("vervollstaendigung"))
+                zustand.meta_setzen("grenzen", self._grenzen())
+                self._bedeutung(stand, zustand)
                 zustand.meta_setzen("letzter_aufbau", time.time())
                 zustand.meta_setzen("pruefung", {"zeit": time.time(), "ausstehend": 0, "neu": 0, "geaendert": 0,
                                                  "entfernt": 0})
+                zustand.meta_setzen("letzter_lauf", self.zahlen | {
+                    "zeit": time.time(), "sekunden": round(time.monotonic() - t0, 1), "neu_gebaut": umschalten,
+                    "sammlungen": sorted(nur) if nur else [s.name for s in self.konfig.sammlungen]})
                 zustand.festschreiben()
             finally:
                 zustand.schliessen()
@@ -271,6 +302,97 @@ class Aufbau:
                 _umschalten(ordner, stand)
         self.zahlen["sekunden"] = round(time.monotonic() - t0, 1)
         return self.zahlen
+
+    def _bruecke_braucht_neubau(self, stand):
+        """Eine Sammlung hat eine Fragenbrücke, der vorhandene Index (bis 0.1.1) aber kein Feld dafür?"""
+        if not any(fragenbruecke.signatur(self.konfig, s) for s in self.konfig.sammlungen):
+            return False
+        return not idx.hat_feld(idx.oeffnen(stand / "index").schema, fragenbruecke.FELD)
+
+    def _bruecke_pruefen(self, sammlung, zustand, bekannt):
+        """Neue, geänderte oder entfernte Fragenbrücke: alle Dokumente der Sammlung neu lesen.
+        -> Signatur, die nach dem Lesen der Sammlung gespeichert wird."""
+        neu = fragenbruecke.signatur(self.konfig, sammlung)
+        if neu != (zustand.meta("fragenbruecken") or {}).get(sammlung.name):
+            dateien = {werte[0] for schluessel, werte in bekannt.items() if ":akte:" not in schluessel}
+            self.nachlesen |= dateien
+            if dateien:
+                self.melden(f"{sammlung.name}: Fragenbrücke geändert, {len(dateien)} Dateien werden neu gelesen")
+        return neu
+
+    @staticmethod
+    def _signatur_merken(sammlung, zustand, signatur):
+        signaturen = zustand.meta("fragenbruecken") or {}
+        if signatur is None:
+            signaturen.pop(sammlung.name, None)
+        else:
+            signaturen[sammlung.name] = signatur
+        zustand.meta_setzen("fragenbruecken", signaturen)
+
+    def _bruecke_melden(self, verarbeiter):
+        b = verarbeiter.bruecke
+        if b is None:
+            return
+        self.zahlen["fragenbruecke"] = self.zahlen.get("fragenbruecke", 0) + b.verwendet
+        name = verarbeiter.sammlung.name
+        if b.veraltet:
+            self.melden(f"Hinweis: {name}: {b.veraltet} Einträge der Fragenbrücke passen nicht mehr zum Abschnitt "
+                        "(Prüfwert) und bleiben leer; Fragenbrücke für diese Abschnitte neu erzeugen")
+        if b.fehlerhaft:
+            self.melden(f"Hinweis: {name}: {b.fehlerhaft} Zeilen der Fragenbrücke sind kein gültiges JSON mit datei, "
+                        "abschnitt und text und wurden übersprungen")
+
+    def _bedeutung(self, stand, zustand):
+        """Vektoren der Bedeutungssuche nachführen: lokales Modell (bedeutung/) und Endpunkt (bedeutung-netz/),
+        je nachdem, was eingestellt ist. Fällt der Endpunkt aus, bleiben die lokalen Vektoren nutzbar."""
+        if not self.konfig.an("bedeutung"):
+            return
+        aufbau = self.modus["aufbau"]
+        dokumente = {d["nr"]: d for d in zustand.dokumente()}
+        quellen = []
+        try:
+            quellen.append((bedeutung.lokal_modell(self.konfig, aufbau["faeden"]), bedeutung.ORDNER, "bedeutung"))
+            quellen.append((bedeutung.netz_modell(self.konfig), bedeutung.ORDNER_NETZ, "bedeutung_netz"))
+        except (bedeutung.BedeutungFehler, OSError, ValueError, RuntimeError) as fehler:
+            self.melden(f"Bedeutungssuche nicht verfügbar: {fehler}")
+        url = self.konfig.bedeutung_url
+        for rechner, ordner, schluessel in quellen:
+            if rechner is None:
+                continue
+            if ordner == bedeutung.ORDNER_NETZ and not ki.lokal(url) and not self.konfig.bedeutung_bestaetigt:
+                self.melden(f"Hinweis: Für die Bedeutungssuche gehen Textabschnitte an {ki.anbieter(url)}; die "
+                            "Daten verlassen diesen Rechner. bedeutung_bestaetigt = true blendet diesen Hinweis aus.")
+            self.melden(f"Bedeutungssuche: Abschnitte einbetten ({rechner.name}) …")
+            try:
+                self.zahlen[schluessel] = bedeutung.aktualisieren(
+                    stand, idx.Index(stand / "index"), dokumente, rechner, self.melden,
+                    kopf=bedeutung.KOPF_KAPITEL if self.konfig.bedeutung_kapitel else True,
+                    paket=16 if aufbau["faeden"] > 1 or ordner == bedeutung.ORDNER_NETZ else 4, ordner=ordner,
+                    bruecke=self._bruecke_bedeutung())
+            except (bedeutung.BedeutungFehler, OSError, ValueError, RuntimeError) as fehler:
+                self.melden(f"Bedeutungssuche: Einbetten mit {rechner.name} abgebrochen ({fehler}); "
+                            "beim nächsten Aufbau erneut")
+
+    def _bruecke_bedeutung(self):
+        """Sammlungen, deren Fragenbrücke in die Bedeutungs-Einbettung geht."""
+        return frozenset(s.name for s in self.konfig.sammlungen
+                         if fragenbruecke.signatur(self.konfig, s) and s.fragenbruecke_bedeutung)
+
+    def _grenzen(self):
+        return {"max_zeichen": self.konfig.max_zeichen, "max_zeichen_tabelle": self.konfig.max_zeichen_tabelle}
+
+    def _grenzen_pruefen(self, zustand):
+        """Höhere Zeichengrenze als beim letzten Aufbau: abgeschnittene Dateien neu lesen."""
+        alt = zustand.meta("grenzen") or {"max_zeichen": 400_000, "max_zeichen_tabelle": 400_000}  # wie 0.1.0
+        erhoeht = [alt_wert for k, alt_wert in alt.items()
+                   if alt_wert and (not self._grenzen().get(k) or self._grenzen()[k] > alt_wert)]
+        if not erhoeht or not zustand.zahlen()["dokumente"]:
+            return
+        for sammlung in self.konfig.sammlungen:
+            self.nachlesen |= zustand.gekuerzte(sammlung.name, min(erhoeht))
+        if self.nachlesen:
+            self.melden(f"Zeichengrenze erhöht: {len(self.nachlesen)} möglicherweise gekürzte Dateien werden neu "
+                        "gelesen")
 
     def _drosseln(self):
         if self.modus["modus"] != leistung.SPARSAM:
@@ -286,9 +408,14 @@ class Aufbau:
         if isinstance(quelle, NormenAdapter):
             zustand.register_extra_setzen(sammlung.name, quelle.register())
             return
-        verarbeiter = Verarbeiter(self.konfig, sammlung)
+        try:
+            verarbeiter = Verarbeiter(self.konfig, sammlung)
+        except fragenbruecke.BrueckeFehler as fehler:
+            self.melden(f"Warnung: {fehler}; die Sammlung {sammlung.name} wird ohne Fragenbrücke aufgebaut")
+            verarbeiter = Verarbeiter(self.konfig, replace(sammlung, fragenbruecke=""))
         verarbeiter.ocr_faeden = self.modus["aufbau"]["faeden"]
         bekannt = zustand.bekannt(sammlung.name)
+        signatur = self._bruecke_pruefen(verarbeiter.sammlung, zustand, bekannt)
         gesehen = set()
         letzter, seit = time.monotonic(), 0
         pause = self.modus["aufbau"]["pause_ms"] / 1000
@@ -308,7 +435,9 @@ class Aufbau:
             schreiber.loeschen(str(bekannt[schluessel][0]))
             zustand.entfernen(bekannt[schluessel][0])
             self.zahlen["entfernt"] += 1
+        self._bruecke_melden(verarbeiter)
         schreiber.festschreiben()
+        self._signatur_merken(verarbeiter.sammlung, zustand, signatur)
         zustand.festschreiben()
 
     def _akten(self, verarbeiter, bekannt, gesehen, zustand, schreiber):
@@ -327,14 +456,16 @@ class Aufbau:
         zustand.register_extra_setzen(name, register)
 
     def _einlesen(self, eintrag, alt, quelle, verarbeiter, zustand, schreiber):
-        if alt and alt[1] == eintrag.groesse and alt[2] == eintrag.mtime:
+        if alt and alt[0] in self.nachlesen:
+            alt = (alt[0], alt[1], alt[2], "")  # Prüfsumme vergessen: neu lesen
+        if alt and alt[1] == eintrag.groesse and alt[2] == eintrag.mtime and alt[3]:
             self.zahlen["unveraendert"] += 1
             return False
         try:
             summe = quelle.pruefsumme(eintrag)
-        except OSError:
+        except OSError as fehler:
             self.zahlen["fehler"] += 1
-            return False
+            return self._unlesbar(eintrag, alt, fehler, verarbeiter, zustand, schreiber)
         if alt and alt[3] == summe:
             zustand.zeit_setzen(alt[0], eintrag.groesse, eintrag.mtime)
             self.zahlen["unveraendert"] += 1
@@ -345,8 +476,26 @@ class Aufbau:
             self.zahlen["fehler"] += 1
         meta, abschnitte, nummern, verweise = verarbeiter.dokument(nr, eintrag, inhalt)
         meta["pruefsumme"] = summe
+        if inhalt.gekuerzt:
+            self.zahlen["gekuerzt"] += 1
+            self.gekuerzt.append((eintrag.rel, inhalt.gekuerzt))
+            self.melden(f"Warnung: {verarbeiter.sammlung.name}/{eintrag.rel}: Text gekürzt {inhalt.gekuerzt} "
+                        f"({verarbeiter.grenze_text(eintrag.endung)}); der Rest ist nicht durchsuchbar. Grenze "
+                        "erhöhen und `dokumentensuche aufbauen` liest die Datei neu.")
         self._schreiben(nr, meta, abschnitte, nummern, verweise, zustand, schreiber, alt is None)
         text.speicher_freigeben()
+        return True
+
+    def _unlesbar(self, eintrag, alt, fehler, verarbeiter, zustand, schreiber):
+        """Datei ohne Leserecht: nur über Name und Ordner findbar, mit Hinweis. Ohne Prüfsumme gespeichert, damit
+        sie nicht als ausstehend zählt und beim nächsten Lauf erneut versucht wird, sobald sie lesbar ist."""
+        if alt and not alt[3] and alt[1] == eintrag.groesse and alt[2] == eintrag.mtime:
+            return False  # schon als unlesbar eingetragen
+        nr = alt[0] if alt else zustand.nummer_fuer(eintrag.schluessel, verarbeiter.sammlung.name)
+        inhalt = text.Inhalt(fehler=f"nicht lesbar: {fehler.strerror or fehler}")
+        meta, abschnitte, nummern, verweise = verarbeiter.dokument(nr, eintrag, inhalt)
+        meta["pruefsumme"] = ""
+        self._schreiben(nr, meta, abschnitte, nummern, verweise, zustand, schreiber, alt is None)
         return True
 
     def _schreiben(self, nr, meta, abschnitte, nummern, verweise, zustand, schreiber, neu):

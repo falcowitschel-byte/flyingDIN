@@ -8,6 +8,7 @@ liest ocr.py, wenn Tesseract bzw. pdftotext installiert und `ocr = true` gesetzt
 import ctypes
 import ctypes.util
 import email
+import os
 import re
 import sys
 import time
@@ -18,7 +19,8 @@ from email import policy
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
-from xml.etree import ElementTree  # nosec B405 # Office-XML aus eigenen Ablagen, keine externen Entitäten
+# Begründung nosec B405/nosemgrep: Office-XML wird über _xml() ohne DTD gelesen, damit ohne Entitäten
+from xml.etree import ElementTree  # nosec B405 # nosemgrep
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -29,10 +31,18 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 GEKUERZT = "Text gekürzt"
 DATEI_ENDUNGEN = (".doc", ".docx", ".xls", ".xlsx", ".pdf", ".indd", ".qxd")
 ZIP_GLIED_MAX = 200 * 2**20  # Schutz vor ZIP-Bomben: größere Teile werden nicht entpackt
+ZIP_STROM_MAX = 4 * 2**30  # Tabellenblätter werden gestreamt und an der Zeichengrenze abgebrochen
 UEBERSCHRIFT = re.compile(r"^(heading|berschrift|title|titel|subtitle|untertitel)\s*\d*$", re.I)
 DATUM_NAME = re.compile(r"^(\d{6}|\d{8})(?=[_\s.-])")
 LEER = re.compile(r"[ \t\r\f\v ]+")
 ZEILEN = re.compile(r"\n{3,}")  # Zeilen sind vorher gestutzt
+# Gegliederte Überschrift am Zeilenanfang („4.14.1. Anwendungsbereich …“, „3.5. Sanktionsvorschriften“,
+# „4.2.1 Allgemeines“), davor höchstens eine Seitenangabe. Mindestens zwei Gliederungsstufen, damit Randnummern
+# und Aufzählungen nicht zählen; dreistellige Stufen hinter dem Punkt wären eher Beträge („1.000 Euro“).
+KAPITEL = re.compile(r"^(?:Seite \d+(?: von \d+)?\s+)?(\d{1,3}[a-z]?(?:\.\d{1,2}[a-z]?){1,4}\.?)\s+"
+                     r"([A-ZÄÖÜ][^\n]{2,110})$")
+KAPITEL_ANFANG = 0.25  # Überschrift im ersten Viertel eines Abschnitts gilt schon für ihn
+KAPITEL_MINDESTENS = 3  # so viele verschiedene Überschriften braucht ein gegliedertes Dokument
 
 
 @dataclass
@@ -43,6 +53,9 @@ class Inhalt:
     datum: int = 0  # JJJJMMTT
     fehler: str = ""
     unlesbar: int = 0  # Seiten, die der Leser nicht laden konnte
+    gekuerzt: str = ""  # Text an der Zeichengrenze abgeschnitten, z. B. „nach Seite 90 von 876“
+    seitenzahl: int = 0  # Seiten laut Datei (PDF), auch wenn nicht alle gelesen wurden
+    absender: str = ""  # E-Mail: Von
 
     def zeichen(self):
         return sum(len(t) for _, t in self.seiten)
@@ -60,6 +73,11 @@ class _Sammler:
         self.zahl += len(text)
         if self.zahl > self.grenze:
             raise Zuviel
+
+
+def zeichen_text(zahl):
+    """400000 -> „400 000 Zeichen“ (für Hinweise)."""
+    return f"{zahl:,} Zeichen".replace(",", " ")
 
 
 def titel_brauchbar(titel):
@@ -126,7 +144,7 @@ def pdf_seiten(pfad, inhalt):
         dok = pdfium.PdfDocument(str(pfad))
         try:
             if zahl is None:
-                zahl = len(dok)
+                zahl = inhalt.seitenzahl = len(dok)
                 inhalt.titel = (dok.get_metadata_dict().get("Title") or "").strip()
             yield from _seiten_von(dok, pdfium, inhalt, start, min(zahl, start + SEITEN_JE_OEFFNUNG))
         finally:
@@ -172,7 +190,7 @@ def pdf(pfad, grenze):
                 inhalt.seiten.append((nr, text))
                 zahl += len(text)
                 if zahl > grenze:
-                    inhalt.fehler = f"{GEKUERZT} nach Seite {nr}"
+                    inhalt.gekuerzt = f"nach Seite {nr} von {inhalt.seitenzahl}"
                     break
     except pdfium.PdfiumError as fehler:
         inhalt.fehler = f"PDF nicht lesbar: {fehler}"
@@ -184,9 +202,40 @@ def pdf(pfad, grenze):
 
 # ---------------------------------------------------------------- Office (ZIP-XML)
 
-def _glied(zip_datei, name):
+_DTD = re.compile(rb"<!(?:DOCTYPE|ENTITY)")
+
+
+def _ohne_dtd(daten):
+    if _DTD.search(daten):
+        raise ElementTree.ParseError("XML mit DTD wird nicht gelesen")
+
+
+class _StromOhneDtd:
+    """Lesestrom für iterparse, der wie _xml jede DTD ablehnt, ohne das Glied ganz in den Speicher zu laden."""
+
+    def __init__(self, f):
+        self.f = f
+        self.rest = b""
+
+    def read(self, n=-1):
+        teil = self.f.read(n)
+        _ohne_dtd(self.rest + teil)
+        self.rest = teil[-8:]
+        return teil
+
+
+def _xml(f):
+    """Wurzel eines XML-Glieds. Office-XML hat keine DTD; Dateien mit DOCTYPE oder ENTITY werden abgelehnt,
+    so kann auch eine fremde Datei keine Entitäten definieren (XXE, Entitäten-Bomben)."""
+    daten = f.read()
+    _ohne_dtd(daten)
+    # Begründung nosec B314/nosemgrep: DTD oben abgelehnt, das Glied ist durch _glied in der Größe begrenzt
+    return ElementTree.fromstring(daten)  # nosec B314 # nosemgrep
+
+
+def _glied(zip_datei, name, grenze=ZIP_GLIED_MAX):
     info = zip_datei.getinfo(name)
-    if info.file_size > ZIP_GLIED_MAX:
+    if info.file_size > grenze:
         raise zipfile.BadZipFile(f"{name} zu groß")
     return zip_datei.open(info)
 
@@ -194,7 +243,7 @@ def _glied(zip_datei, name):
 def _kern_titel(zip_datei):
     try:
         with _glied(zip_datei, "docProps/core.xml") as f:
-            titel = ElementTree.parse(f).find(f"{DC}title")  # nosec B314
+            titel = _xml(f).find(f"{DC}title")
         return (titel.text or "").strip() if titel is not None else ""
     except (KeyError, ElementTree.ParseError):
         return ""
@@ -219,7 +268,8 @@ def docx(pfad, grenze):
         try:
             with _glied(z, "word/document.xml") as f:
                 tiefe = 0
-                for ereignis, e in ElementTree.iterparse(f, events=("start", "end")):  # nosec B314
+                # Begründung nosec B314: Strom ohne DTD (_StromOhneDtd), damit ohne Entitäten
+                for ereignis, e in ElementTree.iterparse(_StromOhneDtd(f), events=("start", "end")):  # nosec B314
                     if e.tag != f"{W}p":
                         continue
                     if ereignis == "start":
@@ -236,7 +286,7 @@ def docx(pfad, grenze):
                     zaehler.zaehlen(text)
                     e.clear()
         except Zuviel:
-            inhalt.fehler = GEKUERZT
+            inhalt.gekuerzt = f"nach {zeichen_text(grenze)}"
     inhalt.seiten.append((0, saeubern("\n".join(zeilen))))
     return inhalt
 
@@ -248,19 +298,24 @@ def _geteilte_texte(z):
         return []
     texte = []
     with f:
-        for _, e in ElementTree.iterparse(f):  # nosec B314
-            if e.tag == f"{S}si":
+        wurzel = None
+        # Begründung nosec B314: Strom ohne DTD (_StromOhneDtd), damit ohne Entitäten
+        for ereignis, e in ElementTree.iterparse(_StromOhneDtd(f), events=("start", "end")):  # nosec B314
+            if wurzel is None:
+                wurzel = e
+            if ereignis == "end" and e.tag == f"{S}si":
                 texte.append("".join(t.text or "" for t in e.iter(f"{S}t")))
-                e.clear()
+                wurzel.clear()  # gelesene Einträge nicht im Baum halten (Speicher bei großen Tabellen)
     return texte
 
 
 def _blaetter(z):
     """[(Blattname, Pfad im ZIP)] in Arbeitsmappen-Reihenfolge."""
     with _glied(z, "xl/_rels/workbook.xml.rels") as f:
-        ziele = {r.get("Id"): r.get("Target") for r in ElementTree.parse(f).getroot().iter(f"{PR}Relationship")}  # nosec B314
+        wurzel = _xml(f)
+        ziele = {r.get("Id"): r.get("Target") for r in wurzel.iter(f"{PR}Relationship")}
     with _glied(z, "xl/workbook.xml") as f:
-        blaetter = ElementTree.parse(f).getroot().iter(f"{S}sheet")  # nosec B314
+        blaetter = _xml(f).iter(f"{S}sheet")
         aus = []
         for b in blaetter:
             ziel = ziele.get(b.get(f"{R}id"), "")
@@ -282,28 +337,42 @@ def _zelle(c, geteilt):
     return wert.text
 
 
+def _blatt_zeilen(f, geteilt, zeilen, zaehler):
+    """Zeilen eines Blatts; gelesene Zeilen werden sofort aus dem Baum entfernt (Speicher)."""
+    daten = None
+    # Begründung nosec B314: Strom ohne DTD (_StromOhneDtd), damit ohne Entitäten
+    for ereignis, e in ElementTree.iterparse(_StromOhneDtd(f), events=("start", "end")):  # nosec B314
+        if ereignis == "start":
+            if e.tag == f"{S}sheetData":
+                daten = e
+            continue
+        if e.tag == f"{S}row":
+            zeile = "\t".join(x for x in (_zelle(c, geteilt) for c in e.iter(f"{S}c")) if x)
+            if daten is not None:
+                daten.clear()
+            else:
+                e.clear()
+            if zeile:
+                zeilen.append(zeile)
+                zaehler.zaehlen(zeile)
+
+
 def xlsx(pfad, grenze):
-    inhalt, zaehler = Inhalt(), _Sammler(grenze)
+    inhalt, zaehler, blatt = Inhalt(), _Sammler(grenze), ""
     with zipfile.ZipFile(pfad) as z:
         inhalt.titel = _kern_titel(z)
         geteilt = _geteilte_texte(z)
         try:
             for nr, (name, glied) in enumerate(_blaetter(z), 1):
-                zeilen = [f"Blatt {name}"]
+                zeilen, blatt = [f"Blatt {name}"], name
                 try:
-                    with _glied(z, glied) as f:
-                        for _, e in ElementTree.iterparse(f):  # nosec B314
-                            if e.tag == f"{S}row":
-                                zeile = "\t".join(x for x in (_zelle(c, geteilt) for c in e.iter(f"{S}c")) if x)
-                                if zeile:
-                                    zeilen.append(zeile)
-                                    zaehler.zaehlen(zeile)
-                                e.clear()
+                    with _glied(z, glied, ZIP_STROM_MAX) as f:
+                        _blatt_zeilen(f, geteilt, zeilen, zaehler)
                 finally:
                     inhalt.seiten.append((nr, saeubern("\n".join(zeilen))))
                     inhalt.ueberschriften.append(name)
         except Zuviel:
-            inhalt.fehler = GEKUERZT
+            inhalt.gekuerzt = f"nach {zeichen_text(grenze)} (Blatt {blatt})"
     return inhalt
 
 
@@ -316,7 +385,7 @@ def pptx(pfad, grenze):
         try:
             for nr, name in enumerate(folien, 1):
                 with _glied(z, name) as f:
-                    wurzel = ElementTree.parse(f).getroot()  # nosec B314
+                    wurzel = _xml(f)
                 absaetze = ["".join(t.text or "" for t in p.iter(f"{A}t")) for p in wurzel.iter(f"{A}p")]
                 text = saeubern("\n".join(a for a in absaetze if a.strip()))
                 if absaetze and absaetze[0].strip():
@@ -324,7 +393,7 @@ def pptx(pfad, grenze):
                 inhalt.seiten.append((nr, text))
                 zaehler.zaehlen(text)
         except Zuviel:
-            inhalt.fehler = GEKUERZT
+            inhalt.gekuerzt = f"nach Folie {len(inhalt.seiten)} von {len(folien)}"
     return inhalt
 
 
@@ -379,7 +448,7 @@ def dekodieren(daten):
 def eml(pfad, grenze):
     with open(pfad, "rb") as f:
         nachricht = email.message_from_binary_file(f, policy=policy.default)
-    inhalt = Inhalt(titel=str(nachricht.get("subject") or "").strip())
+    inhalt = Inhalt(titel=str(nachricht.get("subject") or "").strip(), absender=str(nachricht.get("from") or "")[:200])
     try:
         inhalt.datum = datum_aus_zeit(parsedate_to_datetime(nachricht["date"]).timestamp()) if nachricht["date"] else 0
     except (TypeError, ValueError):
@@ -398,20 +467,36 @@ def eml(pfad, grenze):
             f"Datum: {nachricht.get('date', '')}"]
     if anhaenge:
         kopf.append("Anhänge: " + "; ".join(anhaenge))
+    if len(text) > grenze:
+        inhalt.gekuerzt = f"nach {zeichen_text(grenze)}"
     inhalt.seiten.append((0, saeubern("\n".join(kopf) + "\n\n" + text[:grenze])))
     return inhalt
 
 
-def klartext(pfad, grenze):
+def _roh(pfad, grenze_bytes):
+    """Bytes bis zur Grenze und ob die Datei länger ist."""
     with open(pfad, "rb") as f:
-        daten = f.read(grenze * 2)
-    return Inhalt(seiten=[(0, saeubern(dekodieren(daten)[:grenze]))])
+        groesse = os.fstat(f.fileno()).st_size
+        daten = f.read(min(grenze_bytes, groesse) + 1)
+    return daten[:grenze_bytes], len(daten) > grenze_bytes
+
+
+def klartext(pfad, grenze):
+    daten, mehr = _roh(pfad, grenze * 2)
+    text = dekodieren(daten)
+    inhalt = Inhalt(seiten=[(0, saeubern(text[:grenze]))])
+    if mehr or len(text) > grenze:
+        inhalt.gekuerzt = f"nach {zeichen_text(grenze)}"
+    return inhalt
 
 
 def html(pfad, grenze):
-    with open(pfad, "rb") as f:
-        text, titel, ueberschriften = html_text(dekodieren(f.read(grenze * 4)))
-    return Inhalt(seiten=[(0, text[:grenze])], titel=titel, ueberschriften=ueberschriften)
+    daten, mehr = _roh(pfad, grenze * 4)
+    text, titel, ueberschriften = html_text(dekodieren(daten))
+    inhalt = Inhalt(seiten=[(0, text[:grenze])], titel=titel, ueberschriften=ueberschriften)
+    if mehr or len(text) > grenze:
+        inhalt.gekuerzt = f"nach {zeichen_text(grenze)}"
+    return inhalt
 
 
 LESER = {"pdf": pdf, "docx": docx, "docm": docx, "xlsx": xlsx, "xlsm": xlsx, "pptx": pptx, "eml": eml,
@@ -419,8 +504,21 @@ LESER = {"pdf": pdf, "docx": docx, "docm": docx, "xlsx": xlsx, "xlsm": xlsx, "pp
          "html": html, "htm": html}
 
 
+TABELLEN = ("xlsx", "xlsm", "csv", "tsv")
+UNBEGRENZT = 2**62
+
+
+def grenze_fuer(endung, max_zeichen, max_zeichen_tabelle=0):
+    """Zeichengrenze einer Datei: max_zeichen (0 = ohne Grenze), für Tabellen zusätzlich max_zeichen_tabelle."""
+    grenze = max_zeichen or UNBEGRENZT
+    if endung in TABELLEN and max_zeichen_tabelle:
+        grenze = min(grenze, max_zeichen_tabelle)
+    return grenze
+
+
 def lesen(pfad, endung, grenze):
-    """Text einer Datei. Fehler beim Lesen landen in Inhalt.fehler, die Datei bleibt über den Namen findbar."""
+    """Text einer Datei. Fehler beim Lesen landen in Inhalt.fehler, die Datei bleibt über den Namen findbar.
+    Wird der Text an der Grenze abgeschnitten, steht das in Inhalt.gekuerzt."""
     leser = LESER.get(endung)
     if leser is None:
         return Inhalt()
@@ -429,6 +527,42 @@ def lesen(pfad, endung, grenze):
     except (OSError, zipfile.BadZipFile, ElementTree.ParseError, ValueError, LookupError, RuntimeError) as fehler:
         return Inhalt(fehler=f"{type(fehler).__name__}: {fehler}"[:300])
     return inhalt
+
+
+def ueberschrift(zeile):
+    """Gegliederte Überschrift einer Zeile („4.14.1. Titel“) oder ''."""
+    treffer = KAPITEL.match(zeile.strip())
+    if not treffer or treffer.group(2).rstrip().endswith((",", ";", ":")) or "...." in treffer.group(2):
+        return ""  # Satzteil oder Zeile eines Inhaltsverzeichnisses
+    return f"{treffer.group(1)} {treffer.group(2).strip()}"
+
+
+def _kapitel_im_abschnitt(text, aktuell):
+    """-> (Kapitel dieses Abschnitts, geltende Überschrift an seinem Ende)."""
+    eigenes, lage = aktuell, 0
+    for zeile in (text or "").split("\n"):
+        kopf = ueberschrift(zeile)
+        if kopf:
+            if not aktuell or lage <= len(text) * KAPITEL_ANFANG:
+                eigenes = kopf if eigenes == aktuell else eigenes
+            aktuell = kopf
+        lage += len(zeile) + 1
+    return eigenes, aktuell
+
+
+def kapitel(texte):
+    """Je Abschnitt (in Textreihenfolge) die geltende gegliederte Überschrift oder ''.
+
+    Gilt bis zur nächsten Überschrift; steht eine im ersten Viertel eines Abschnitts, gilt sie schon für ihn.
+    Hat ein Dokument weniger als KAPITEL_MINDESTENS verschiedene Überschriften, ist es nicht so gegliedert (etwa
+    ein Schreiben, das nur einzelne Nummern anderer Texte zitiert): dann keine Kapitel."""
+    aus, aktuell = [], ""
+    for text in texte:
+        eigenes, aktuell = _kapitel_im_abschnitt(text, aktuell)
+        aus.append(eigenes)
+    if len(set(aus) - {""}) < KAPITEL_MINDESTENS:
+        return [""] * len(aus)
+    return aus
 
 
 def abschnitte(seiten, laenge):

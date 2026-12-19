@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS dokumente (
   rel TEXT, groesse INTEGER, mtime REAL, pruefsumme TEXT, endung TEXT, klasse TEXT, titel TEXT,
   dokumentart TEXT, bezeichnung TEXT, nummer TEXT, kern TEXT, teil TEXT, zusatz TEXT, ausgabe TEXT,
   ausgabe_quelle TEXT, kurzname TEXT, stand TEXT, datum INTEGER, seiten INTEGER, abschnitte INTEGER,
-  akte TEXT, fehler TEXT, gelesen REAL);
+  akte TEXT, fehler TEXT, gelesen REAL, gekuerzt TEXT, absender TEXT);
 CREATE INDEX IF NOT EXISTS dok_sammlung ON dokumente(sammlung);
 CREATE TABLE IF NOT EXISTS nummern (nr INTEGER, nummer TEXT, art TEXT);
 CREATE INDEX IF NOT EXISTS nummern_nr ON nummern(nr);
@@ -30,14 +30,16 @@ CREATE TABLE IF NOT EXISTS register_extra (sammlung TEXT, nummer TEXT, art TEXT,
 """
 META_FELDER = ("sammlung", "pfad", "rel", "groesse", "mtime", "pruefsumme", "endung", "klasse", "titel",
                "dokumentart", "bezeichnung", "nummer", "kern", "teil", "zusatz", "ausgabe", "ausgabe_quelle",
-               "kurzname", "stand", "datum", "seiten", "abschnitte", "akte", "fehler", "gelesen")
+               "kurzname", "stand", "datum", "seiten", "abschnitte", "akte", "fehler", "gelesen", "gekuerzt",
+               "absender")
+NEUE_SPALTEN = ("gekuerzt", "absender")  # seit 0.1.1; ältere Zustände werden ergänzt
 
 # feste Anweisung (gleiche Reihenfolge wie META_FELDER), keine zusammengesetzten SQL-Texte
 UPDATE_DOKUMENT = ("UPDATE dokumente SET "
                    "sammlung=?, pfad=?, rel=?, groesse=?, mtime=?, pruefsumme=?, endung=?, "
                    "klasse=?, titel=?, dokumentart=?, bezeichnung=?, nummer=?, kern=?, teil=?, "
                    "zusatz=?, ausgabe=?, ausgabe_quelle=?, kurzname=?, stand=?, datum=?, seiten=?, "
-                   "abschnitte=?, akte=?, fehler=?, gelesen=?"
+                   "abschnitte=?, akte=?, fehler=?, gelesen=?, gekuerzt=?, absender=?"
                    " WHERE nr=?")
 
 
@@ -48,6 +50,10 @@ class Zustand:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(TABELLEN)
+        vorhanden = {z[1] for z in self.db.execute("PRAGMA table_info(dokumente)")}
+        for spalte in NEUE_SPALTEN:
+            if spalte not in vorhanden:  # feste Namen aus NEUE_SPALTEN, keine Eingaben
+                self.db.execute(f"ALTER TABLE dokumente ADD COLUMN {spalte} TEXT")  # nosec B608 # feste Namen
         self.db.commit()
 
     def schliessen(self):
@@ -88,6 +94,15 @@ class Zustand:
         self.db.execute("DELETE FROM verweise_roh WHERE nr=?", (nr,))
         self.db.executemany("INSERT INTO verweise_roh VALUES (?, ?, ?, ?)", [(nr, a, z, c) for a, z, c in verweise])
 
+    def gekuerzte(self, sammlung, alte_grenze):
+        """Nummern der Dokumente, die bei kleinerer Grenze abgeschnitten wurden oder abgeschnitten sein könnten:
+        mit Kennzeichnung (seit 0.1.1) oder „Text gekürzt“ (0.1.0) oder Textdateien über der alten Grenze."""
+        zeilen = self.db.execute(
+            "SELECT nr FROM dokumente WHERE sammlung=? AND (coalesce(gekuerzt, '') != '' OR fehler LIKE 'Text gekürzt%'"
+            " OR (endung IN ('txt', 'md', 'csv', 'tsv', 'eml', 'html', 'htm', 'vtt', 'srt', 'xlsx', 'xlsm', 'docx',"
+            " 'docm', 'pptx') AND groesse > ?))", (sammlung, alte_grenze))
+        return {z[0] for z in zeilen}
+
     def zeit_setzen(self, nr, groesse, mtime):
         self.db.execute("UPDATE dokumente SET groesse=?, mtime=? WHERE nr=?", (groesse, mtime, nr))
 
@@ -126,6 +141,8 @@ class Zustand:
     def zahlen(self):
         z = self.db.execute("SELECT count(*), coalesce(sum(abschnitte), 0) FROM dokumente WHERE gelesen IS NOT NULL")
         dokumente, abschnitte = z.fetchone()
-        return {"dokumente": dokumente, "abschnitte": abschnitte,
+        gekuerzt = self.db.execute("SELECT count(*) FROM dokumente WHERE gelesen IS NOT NULL AND "
+                                   "coalesce(gekuerzt, '') != ''").fetchone()[0]
+        return {"dokumente": dokumente, "abschnitte": abschnitte, "gekuerzt": gekuerzt,
                 "je_sammlung": dict(self.db.execute(
                     "SELECT sammlung, count(*) FROM dokumente WHERE gelesen IS NOT NULL GROUP BY sammlung"))}

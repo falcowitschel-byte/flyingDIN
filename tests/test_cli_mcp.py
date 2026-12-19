@@ -94,13 +94,19 @@ class TestMcp(unittest.TestCase):
                 for name, argumente in (("suchen", {"frage": "Glaser"}), ("vervollstaendigen", {"eingabe": "4108"}),
                                         ("status", {})):
                     ergebnisse.append(await app.call_tool(name, argumente))
-                quelle = json.loads(ergebnisse[0][0][0].text)["treffer"][0]["quelle"]
+                quelle = ergebnisse[0][0].text.split()[0]
                 ergebnisse.append(await app.call_tool("lesen", {"quelle": quelle}))
                 ergebnisse.append(await app.call_tool("verknuepfung", {"quelle": quelle}))
-                return ergebnisse
-            ergebnisse = asyncio.run(ablauf())
-            self.assertEqual(len(ergebnisse), 5)
-            self.assertIn("DIN 4108-3", ergebnisse[0][0][0].text)
+                ergebnisse.append(await app.call_tool("suchen", {"frage": "Glaser", "ausfuehrlich": True}))
+                return ergebnisse, quelle
+            ergebnisse, quelle = asyncio.run(ablauf())
+            self.assertEqual(len(ergebnisse), 6)
+            knapp, ausfuehrlich = ergebnisse[0][0].text, ergebnisse[5][0].text
+            self.assertIn("DIN 4108-3", knapp)
+            self.assertTrue(quelle.startswith("D"))
+            self.assertEqual(json.loads(ausfuehrlich)["treffer"][0]["quelle"], quelle)
+            self.assertLess(len(knapp) * 2, len(ausfuehrlich), "knappe Antwort höchstens halb so lang")
+            self.assertTrue(ergebnisse[3][0].text.startswith(f"[{quelle}]"))
         finally:
             o.aufraeumen()
 
@@ -123,16 +129,22 @@ class TestMcp(unittest.TestCase):
                         self.assertEqual(set(werkzeuge), {"suchen", "vervollstaendigen", "lesen", "verknuepfung",
                                                           "status"})
                         self.assertTrue(all(w.annotations.readOnlyHint for w in werkzeuge.values()))
-                        r = (await sitzung.call_tool("suchen", {"frage": "Sonneneintragskennwert"})).structuredContent
-                        self.assertEqual(r["treffer"][0]["bezeichnung"], "DIN 4108-2")
-                        self.assertEqual(r["modus"], "sparsam")
-                        v = (await sitzung.call_tool("vervollstaendigen", {"eingabe": "bv25"})).structuredContent
-                        self.assertEqual(v["vorschlaege"][0]["nummer"], "BV-25-117")
-                        q = r["treffer"][0]["quelle"]
-                        s = (await sitzung.call_tool("lesen", {"quelle": q, "seite": 3})).structuredContent
-                        self.assertIn("Tabelle 3", s["text"])
-                        self.assertTrue((await sitzung.call_tool("verknuepfung", {"quelle": q})).structuredContent)
-                        self.assertTrue((await sitzung.call_tool("status", {})).structuredContent["dokumente"])
+                        async def text(name, argumente):
+                            erg = await sitzung.call_tool(name, argumente)
+                            self.assertFalse(erg.isError, erg.content)
+                            self.assertIsNone(erg.structuredContent, "nur ein Inhaltsblock, keine Doppelung")
+                            return erg.content[0].text
+                        r = await text("suchen", {"frage": "Sonneneintragskennwert"})
+                        self.assertIn("DIN 4108-2", r.splitlines()[0])
+                        voll = json.loads(await text("suchen", {"frage": "Sonneneintragskennwert",
+                                                                 "ausfuehrlich": True}))
+                        self.assertEqual(voll["modus"], "sparsam")
+                        v = await text("vervollstaendigen", {"eingabe": "bv25"})
+                        self.assertTrue(v.startswith("BV-25-117"))
+                        q = r.split()[0]
+                        self.assertIn("Tabelle 3", await text("lesen", {"quelle": q, "seite": 3}))
+                        self.assertTrue(json.loads(await text("verknuepfung", {"quelle": q})))
+                        self.assertTrue(json.loads(await text("status", {}))["dokumente"])
             asyncio.run(ablauf())
         finally:
             o.aufraeumen()

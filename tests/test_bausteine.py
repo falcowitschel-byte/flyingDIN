@@ -32,9 +32,10 @@ class TestSchalter(unittest.TestCase):
         self.assertFalse(k.an("ocr"))
         self.assertFalse(k.an("ki"), "ohne ki_url aus")
         self.assertEqual((k.adresse, k.hosts, k.web_port, k.mcp_port), ("127.0.0.1", (), 8765, 8766))
-        for falsch in ('[bausteine]\nnormen = "ja"', "[bausteine]\nfliegen = true"):
-            with self.assertRaises(konfig_modul.KonfigFehler):
-                konfig_modul.aus_text(falsch + '\n[[sammlung]]\nname = "a"\npfade = ["x"]', self.o.wurzel)
+        with self.assertRaises(konfig_modul.KonfigFehler):
+            konfig_modul.aus_text('[bausteine]\nnormen = "ja"\n[[sammlung]]\nname = "a"\npfade = ["x"]', self.o.wurzel)
+        k = konfig_modul.aus_text('[bausteine]\nfliegen = true\n[[sammlung]]\nname = "a"\npfade = ["x"]', self.o.wurzel)
+        self.assertEqual(len(k.hinweise), 1, "unbekannter Baustein: Hinweis statt Fehler")
         k = konfig_modul.aus_text('[allgemein]\nocr = true\nki_url = "http://127.0.0.1:1/v1"\n[bausteine]\nki = false\n'
                                   '[server]\nadresse = "0.0.0.0"\nhosts = ["suche.lan"]\nweb_port = 9000\n'
                                   '[[sammlung]]\nname = "a"\npfade = ["x"]', self.o.wurzel)
@@ -67,7 +68,7 @@ class TestZugang(unittest.TestCase):
         lokal = zugang.erlaubte_hosts("127.0.0.1", 80, ["egal"])
         self.assertEqual(lokal, {"127.0.0.1:80", "localhost:80", "[::1]:80"})
         self.assertIsNone(zugang.erlaubte_hosts("0.0.0.0", 80))  # nosec B104
-        liste = zugang.erlaubte_hosts("10.0.0.5", 80, ["suche.lan"])
+        liste = zugang.erlaubte_hosts("192.0.2.5", 80, ["suche.lan"])
         self.assertTrue(zugang.host_ok("suche.lan:80", liste))
         self.assertFalse(zugang.host_ok("boese.example:80", liste))
         self.assertTrue(zugang.host_ok("irgendwas", None))
@@ -129,7 +130,7 @@ class TestMcpHttp(unittest.TestCase):
         from dokumentensuche import mcp_server
         o = hilfe.Ordner()
         try:
-            k = o.konfig('[server]\nadresse = "10.0.0.5"\nhosts = ["suche.lan"]\n[[sammlung]]\nname = "a"\n'
+            k = o.konfig('[server]\nadresse = "192.0.2.5"\nhosts = ["suche.lan"]\n[[sammlung]]\nname = "a"\n'
                          'pfade = ["@/a"]')
             s = mcp_server.sicherheit(k, 8766)
             self.assertTrue(s.enable_dns_rebinding_protection)
@@ -178,7 +179,7 @@ class TestGrossePdf(unittest.TestCase):
             self.assertEqual(frei.call_count, 3, "nach jedem Stapel freigeben")
             with mock.patch.object(text, "SEITEN_JE_OEFFNUNG", 2):
                 gekuerzt = text.pdf(p, 30)
-            self.assertIn("gekürzt", gekuerzt.fehler)
+            self.assertEqual(gekuerzt.gekuerzt, "nach Seite 2 von 7")
         finally:
             o.aufraeumen()
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 # Optionaler Baustein MCP-Server (pip install …[mcp] bzw. install.sh --mcp)
 mcp==1.30.0
 anyio==4.16.0

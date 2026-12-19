@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 # Gleichbedeutende Begriffe, eine Gruppe je Zeile, mit ; getrennt (Alltag/Praxis -> Fachsprache).
 # Gilt in beide Richtungen. Eigene Gruppen über [allgemein] synonyme = "datei" ergänzen.
 u-wert ; wärmedurchgangskoeffizient

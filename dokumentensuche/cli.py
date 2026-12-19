@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 """Kommandozeile: dokumentensuche suchen|vervollstaendigen|lesen|verknuepfung|aufbauen|status|modus|web|mcp|
-pruefen|zusatz|ki."""
+pruefen|zusatz|ki|abschnitte."""
 import argparse
 import json
 import sys
@@ -18,35 +18,56 @@ def _ausgeben(daten, als_json):
         print(zeile)
 
 
-def _treffer_zeilen(treffer):
-    zeilen = []
-    for i, t in enumerate(treffer, 1):
-        kopf = " · ".join(x for x in (t.get("bezeichnung") or t.get("titel"), t.get("dokumentart"),
-                                      t.get("ausgabe"), t.get("stand")) if x)
-        seiten = ", ".join(str(s) for s in t.get("seiten") or []) or "-"
-        zeilen.append(f"{i:>2}. [{t.get('quelle')}] {kopf}")
-        zeilen.append(f"    {t.get('pfad', '')}  (Seite {seiten})")
-        auszug = (t.get("auszug") or "").replace("<em>", "»").replace("</em>", "«").replace("\n", " ")
-        zeilen.append(f"    {auszug[:200]}")
-        for v in t.get("vorausschau", []):
-            seite = f"S. {v['seite']}" if v.get("seite") else ""
-            zeilen.append(f"    → {v.get('was')}: {v.get('bezeichnung', '')} {v.get('quelle', '')} {seite}".rstrip())
+def _ein_treffer(i, t):
+    kopf = " · ".join(x for x in (t.get("bezeichnung") or t.get("titel"), t.get("dokumentart"),
+                                  t.get("ausgabe"), t.get("stand")) if x)
+    seiten = ", ".join(str(s) for s in t.get("seiten") or [])
+    zeilen = [f"{i:>2}. [{t.get('quelle')}] {kopf}"]
+    if t.get("von"):
+        zeilen.append(f"    Von {t['von']}, {t.get('datum') or ''}".rstrip(", "))
+    zeilen.append(f"    {t.get('pfad', '')}" + (f"  (Seite {seiten})" if seiten else ""))
+    auszug = (t.get("auszug") or "").replace("<em>", "»").replace("</em>", "«").replace("\n", " ")
+    zeilen.append(f"    {auszug[:200]}")
+    if t.get("gefunden_ueber"):
+        zeilen.append("    Gefunden über: " + "; ".join(t["gefunden_ueber"]))
+    for v in t.get("vorausschau", []):
+        seite = f"S. {v['seite']}" if v.get("seite") else ""
+        zeilen.append(f"    → {v.get('was')}: {v.get('bezeichnung', '')} {v.get('quelle', '')} {seite}".rstrip())
     return zeilen
 
 
+def _treffer_zeilen(treffer):
+    zeilen = [] if treffer else ["Keine passende Stelle gefunden."]
+    for i, t in enumerate(treffer, 1):
+        zeilen += _ein_treffer(i, t)
+    return zeilen
+
+
+def _suche_zeilen(d):
+    zeilen = [d[k] for k in ("filter_hinweis", "schwach") if d.get(k)]
+    return zeilen + _treffer_zeilen(d["treffer"])
+
+
+def _lese_zeilen(d):
+    zeilen = [f"[{d['quelle']}] {d.get('bezeichnung') or d.get('titel')}", d.get("pfad") or "", ""]
+    if d.get("lesen_hinweis"):
+        zeilen += [d["lesen_hinweis"] + " Alles: --ganz"]
+        zeilen += [f"  {i['kapitel']}  (S. {i['seite']})" for i in d.get("inhalt") or []] + [""]
+    return zeilen + [d["text"]]
+
+
 def _lesbar(d):
-    zeilen = []
     if "treffer" in d:
-        zeilen += _treffer_zeilen(d["treffer"])
+        zeilen = _suche_zeilen(d)
     elif "vorschlaege" in d:
-        zeilen += [f"{v['nummer']:<20} {v['klartext']}" for v in d["vorschlaege"]]
+        zeilen = [f"{v['nummer']:<20} {v['klartext']}" for v in d["vorschlaege"]]
     elif "text" in d and "quelle" in d:
-        zeilen += [f"[{d['quelle']}] {d.get('bezeichnung') or d.get('titel')}", d.get("pfad") or "", "", d["text"]]
+        zeilen = _lese_zeilen(d)
     else:
-        zeilen.append(json.dumps({k: v for k, v in d.items() if k not in ("modus", "hinweis", "stand", "dauer_ms")},
-                                 ensure_ascii=False, indent=2))
+        zeilen = [json.dumps({k: v for k, v in d.items() if k not in ("modus", "hinweis", "stand", "dauer_ms")},
+                             ensure_ascii=False, indent=2)]
     if "modus" in d:
-        zeilen.append(f"Modus {d['modus']}: {d['hinweis']}")
+        zeilen.append(f"Modus {d.get('stufe') or d['modus']}: {d['hinweis']}")
     stand = d.get("stand") or {}
     if stand.get("hinweis"):
         zeilen.append(stand["hinweis"])
@@ -76,6 +97,7 @@ def _parser():
     lesen = neu("lesen", help="Dokument oder Seite lesen")
     lesen.add_argument("quelle")
     lesen.add_argument("--seite", type=int)
+    lesen.add_argument("--ganz", action="store_true", help="auch lange Dokumente vollständig ausgeben")
     k = neu("verknuepfung", help="Ausgaben, Beiblätter und Verweise eines Dokuments")
     k.add_argument("quelle")
     a = neu("aufbauen", help="Index aufbauen oder nachführen")
@@ -93,7 +115,7 @@ def _parser():
     pr = neu("pruefen", help="Eigene Prüffragen messen (Top1/3/5)")
     pr.add_argument("fragen")
     z = neu("zusatz", help="Optionale Bausteine (mit Zustimmung)")
-    z.add_argument("baustein", choices=["liste", "reranker", "tesseract", "paperless", "sprachmodell"])
+    z.add_argument("baustein", choices=["liste", "reranker", "bedeutung", "tesseract", "paperless", "sprachmodell"])
     z.add_argument("--ja", action="store_true", help="Lizenz gelesen und Download zugestimmt")
     ki = neu("ki", help="Eigene KI: Begriffe, Synonyme")
     ki.add_argument("aufgabe", choices=["status", "zustimmen", "begriffe", "synonyme", "loeschen"])
@@ -101,6 +123,9 @@ def _parser():
     ki.add_argument("--pruefen", action="store_true", help="Synonymvorschläge annehmen/ablehnen")
     ki.add_argument("--sammlung")
     ki.add_argument("--ja", action="store_true", help="Zustimmung zur Weitergabe an einen nicht lokalen Anbieter")
+    ab = neu("abschnitte", help="Abschnitte einer Sammlung als JSONL (Vorlage für eine Fragenbrücke)")
+    ab.add_argument("--sammlung", required=True)
+    ab.add_argument("--ausgabe", help="Zieldatei (Vorgabe: Bildschirm)")
     return p
 
 
@@ -141,11 +166,24 @@ def _synchron(k, args, eingabe=input, interaktiv=None):
     return True
 
 
+def _abschnitte(dienst, sammlung, ausgabe):
+    from . import fragenbruecke
+    if not ausgabe:
+        fragenbruecke.ausgeben(dienst, sammlung, sys.stdout)
+        return
+    with open(ausgabe, "w", encoding="utf-8") as ziel:
+        zahl = fragenbruecke.ausgeben(dienst, sammlung, ziel)
+    print(f"{zahl} Abschnitte nach {ausgabe} geschrieben. Der Text stammt aus Ihren Dokumenten: nur an eine KI "
+          "weitergeben, die diese Daten sehen darf.", file=sys.stderr)
+
+
 def _ausfuehren(args):
     if args.befehl == "modus":
         _ausgeben(leistung.modus(neu=True), True)
         return 0
     k = konfig_modul.laden(args.konfig)
+    for hinweis in k.hinweise:
+        print(f"Hinweis zur Konfiguration: {hinweis}", file=sys.stderr)
     if not _synchron(k, args):
         return 1
     if args.befehl == "aufbauen":
@@ -167,22 +205,33 @@ def _ausfuehren(args):
         return ki.befehl(k, args)
     from .suche import Dienst
     dienst = Dienst(k)
+    try:
+        _mit_dienst(dienst, args)
+    finally:
+        dienst.schliessen()
+    return 0
+
+
+def _mit_dienst(dienst, args):
+    """Befehle, die den Suchdienst brauchen; Fehler gehen als Ausnahme an main."""
+    if args.befehl == "abschnitte":
+        _abschnitte(dienst, args.sammlung, args.ausgabe)
+        return
     if args.befehl == "pruefen":
         from . import pruefung
         _ausgeben(pruefung.messen(dienst, args.fragen), args.json)
-        return 0
+        return
     if args.befehl == "suchen":
         daten = dienst.suchen(" ".join(args.text), args.sammlung, args.art, args.klasse, args.anzahl)
     elif args.befehl == "vervollstaendigen":
         daten = dienst.vervollstaendigen(" ".join(args.text), args.anzahl)
     elif args.befehl == "lesen":
-        daten = dienst.lesen(args.quelle, args.seite)
+        daten = dienst.lesen(args.quelle, args.seite, ganz=args.ganz)
     elif args.befehl == "verknuepfung":
         daten = dienst.verknuepfung(args.quelle)
     else:
         daten = dienst.status(pruefen=not args.ohne_pruefung)
     _ausgeben(daten, args.json)
-    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover

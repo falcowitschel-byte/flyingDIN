@@ -2,44 +2,52 @@
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 """Optionale Nachsortierung mit einem Cross-Encoder (ONNX, ohne torch), nur im starken Modus.
 
-Wie P/normen/flex.py (_umordnen): bewertet die besten 2 Abschnitte der 10 besten Dokumente und mischt per
-Rangfusion (RRF, k=10) mit der Stichwortsuche. Ohne Modell oder ohne onnxruntime bleibt die Reihenfolge.
-Modellordner: model.onnx und tokenizer.json (siehe README, Abschnitt Optionale Bausteine).
+Nur Wortsuche: wie P/normen/flex.py (_umordnen) bewertet er die besten 2 Abschnitte der 10 besten Dokumente und
+mischt per Rangfusion (RRF, k=10) mit der Stichwortsuche. Mit Bedeutungssuche ordnet er die 20 besten Abschnitte
+der gemischten Kandidaten allein (am Prüfsatz besser). Ohne Modell oder ohne onnxruntime bleibt die Reihenfolge.
+Modellordner: model.onnx und tokenizer.json (siehe README, Abschnitt Optionale Bausteine). Liegt daneben
+model_genau.onnx (gekürzt, ohne int8, von `zusatz reranker`), nutzen die Stufen pc und max dieses (genau=True):
+gleiche Rangfolge im Mittel, aber ohne das Rauschen der int8-Umrechnung.
 """
 import os
 from pathlib import Path
 
 os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # keine Telemetrie von onnxruntime
 
-PAKET, DOKUMENTE, JE_DOKUMENT, LAENGE, RRF_K = 2, 10, 2, 256, 10
-MODELL, TOKENIZER = "model.onnx", "tokenizer.json"
+PAKET, DOKUMENTE, JE_DOKUMENT, LAENGE, RRF_K = 8, 10, 2, 256, 10
+MODELL, TOKENIZER, MODELL_GENAU = "model.onnx", "tokenizer.json", "model_genau.onnx"
 _geladen = {}
 
 
-def laden(ordner, faeden=4):
-    """(sitzung, tokenizer) oder (None, None), zwischengespeichert je Ordner."""
+def laden(ordner, faeden=4, genau=False):
+    """(sitzung, tokenizer) oder (None, None), zwischengespeichert je Ordner und Modelldatei. genau: ungerundetes
+    Modell (model_genau.onnx), falls vorhanden, sonst model.onnx."""
     if not ordner:
         return None, None
-    if ordner not in _geladen:
-        modell, tok_datei = Path(ordner) / MODELL, Path(ordner) / TOKENIZER
-        try:
-            import onnxruntime as ort
-            from tokenizers import Tokenizer
-        except ImportError:
-            _geladen[ordner] = (None, None)
-            return _geladen[ordner]
-        if not modell.exists() or not tok_datei.exists():
-            _geladen[ordner] = (None, None)
-            return _geladen[ordner]
-        ort.disable_telemetry_events()
-        opt = ort.SessionOptions()
-        opt.intra_op_num_threads, opt.inter_op_num_threads = faeden, 1
-        sitzung = ort.InferenceSession(str(modell), opt, providers=["CPUExecutionProvider"])
-        tok = Tokenizer.from_file(str(tok_datei))
-        tok.enable_truncation(max_length=LAENGE, strategy="only_second")
-        tok.enable_padding()
-        _geladen[ordner] = (sitzung, tok)
-    return _geladen[ordner]
+    datei = MODELL_GENAU if genau and (Path(ordner) / MODELL_GENAU).exists() else MODELL
+    schluessel = ordner if datei == MODELL else (ordner, datei)
+    if schluessel not in _geladen:
+        _geladen[schluessel] = _oeffnen(ordner, datei, faeden)
+    return _geladen[schluessel]
+
+
+def _oeffnen(ordner, datei, faeden):
+    modell, tok_datei = Path(ordner) / datei, Path(ordner) / TOKENIZER
+    try:
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+    except ImportError:
+        return None, None
+    if not modell.exists() or not tok_datei.exists():
+        return None, None
+    ort.disable_telemetry_events()
+    opt = ort.SessionOptions()
+    opt.intra_op_num_threads, opt.inter_op_num_threads = faeden, 1
+    sitzung = ort.InferenceSession(str(modell), opt, providers=["CPUExecutionProvider"])
+    tok = Tokenizer.from_file(str(tok_datei))
+    tok.enable_truncation(max_length=LAENGE, strategy="only_second")
+    tok.enable_padding()
+    return sitzung, tok
 
 
 def auswahl(treffer):
@@ -55,7 +63,26 @@ def auswahl(treffer):
     return wahl
 
 
+def eingabe(t):
+    """Text eines Abschnitts für den Reranker (Kapitelüberschrift davor war an den Entwicklungsfragen schlechter)."""
+    return f"{t['titel']}: {t['text']}"
+
+
 def bewerten(sitzung, tok, frage, texte):
+    """Werte je Text. Sortiert nach Länge in Pakete (weniger Polster, rund halbe Rechenzeit). Hinweis: int8 mit
+    dynamischer Quantisierung rechnet je Paket, die Werte hängen daher leicht (bis etwa ±0,9) von den Nachbarn im
+    Paket ab."""
+    if len(texte) > PAKET:
+        reihe = sorted(range(len(texte)), key=lambda i: (len(texte[i]), i))
+        werte = _bewerten(sitzung, tok, frage, [texte[i] for i in reihe])
+        aus = [0.0] * len(texte)
+        for i, w in zip(reihe, werte):
+            aus[i] = w
+        return aus
+    return _bewerten(sitzung, tok, frage, texte)
+
+
+def _bewerten(sitzung, tok, frage, texte):
     import numpy as np
     kod = tok.encode_batch([(frage, t) for t in texte])
     feed = {"input_ids": np.array([k.ids for k in kod], dtype=np.int64),
@@ -67,13 +94,24 @@ def bewerten(sitzung, tok, frage, texte):
     return [round(float(w), 4) for w in roh]
 
 
-def umordnen(frage, treffer, ordner, faeden=4, laden_=laden):
-    """treffer: [{dok, text, titel, …}] nach Stichwortrang. Rückgabe (treffer, nachsortiert)."""
-    sitzung, tok = laden_(ordner, faeden)
+def umordnen(frage, treffer, ordner, faeden=4, laden_=laden, rein=False, genau=False):
+    """treffer: [{dok, text, titel, …}] nach Rang. Rückgabe (treffer, nachsortiert).
+
+    rein=True (Kandidaten aus Wort- und Bedeutungssuche): alle übergebenen Abschnitte bewerten und allein nach dem
+    Reranker ordnen. Sonst Rangfusion mit der bisherigen Reihenfolge. Der Wert steht jeweils in treffer['rerank'].
+    """
+    sitzung, tok = laden_(ordner, faeden, genau) if genau else laden_(ordner, faeden)
+    if rein:
+        if sitzung is None or len(treffer) < 2:
+            return treffer, False
+        werte = bewerten(sitzung, tok, frage, [eingabe(t) for t in treffer])
+        neu = [t | {"rerank": w} for t, w in zip(treffer, werte)]
+        return sorted(neu, key=lambda t: -t["rerank"]), True
     wahl = auswahl(treffer)
     if sitzung is None or len(wahl) < 2:
         return treffer, False
-    werte = bewerten(sitzung, tok, frage, [f"{treffer[i]['titel']}: {treffer[i]['text']}" for i in wahl])
+    werte = bewerten(sitzung, tok, frage, [eingabe(treffer[i]) for i in wahl])
     rang = {i: p for p, i in enumerate(sorted(wahl, key=lambda i: (-werte[wahl.index(i)], i)), 1)}
     wert = {i: 1 / (RRF_K + i + 1) + (1 / (RRF_K + rang[i]) if i in rang else 0) for i in range(len(treffer))}
-    return [treffer[i] for i in sorted(range(len(treffer)), key=lambda i: (-wert[i], i))], True
+    bewertet = {i: treffer[i] | {"rerank": w} for i, w in zip(wahl, werte)}
+    return [bewertet.get(i, treffer[i]) for i in sorted(range(len(treffer)), key=lambda i: (-wert[i], i))], True

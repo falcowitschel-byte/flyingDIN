@@ -32,7 +32,7 @@ def oeffnen(pfad, system=None, ausfuehren=None):
     """Ordner oder Datei im Dateimanager des Systems öffnen."""
     system = system or platform.system()
     if system == "Windows":  # pragma: no cover - nur unter Windows
-        os.startfile(pfad)  # noqa: S606  # nosec B606
+        os.startfile(pfad)  # noqa: S606  # nosec B606 # nur geprüfte Pfade innerhalb der Sammlungen
         return
     befehl = ["open", pfad] if system == "Darwin" else ["xdg-open", pfad]
     try:
@@ -110,7 +110,8 @@ class Anfrage(BaseHTTPRequestHandler):
         if pfad == "/api/vervollstaendigen":
             return d.vervollstaendigen(q.get("q", ""), int(q.get("n", 8)))
         if pfad == "/api/lesen":
-            return d.lesen(q.get("quelle", ""), int(q["seite"]) if q.get("seite") else None)
+            return d.lesen(q.get("quelle", ""), int(q["seite"]) if q.get("seite") else None,
+                           ganz=q.get("ganz", "1") == "1")
         if pfad == "/api/verknuepfung":
             return d.verknuepfung(q.get("quelle", ""))
         if pfad == "/api/status":

@@ -7,6 +7,7 @@
 #   ./install.sh                                  mit Internet von PyPI, Prüfsummen aus requirements.lock
 #   ./install.sh <…> --mcp                        zusätzlich den MCP-Server (für KI-Assistenten)
 #   ./install.sh <…> --reranker                   zusätzlich onnxruntime/tokenizers für die Nachsortierung
+#   ./install.sh <…> --semantik                   zusätzlich dieselben Pakete für die Bedeutungssuche
 # Ohne Schalter nur der Kern (tantivy, pypdfium2): Kommandozeile und Weboberfläche.
 # Umgebung: DOKUMENTENSUCHE_VENV (Vorgabe ~/.dokumentensuche-venv), PYTHON (Vorgabe python3.12)
 set -euo pipefail
@@ -15,10 +16,12 @@ VENV="${DOKUMENTENSUCHE_VENV:-$HOME/.dokumentensuche-venv}"
 PY="${PYTHON:-python3.12}"
 QUELLE=""
 RERANKER=0
+SEMANTIK=0
 MCP=0
 for a in "$@"; do
   case "$a" in
     --reranker) RERANKER=1 ;;
+    --semantik) SEMANTIK=1 ;;
     --mcp) MCP=1 ;;
     *) QUELLE="$a" ;;
   esac
@@ -31,6 +34,8 @@ PIP=("$VENV/bin/python" -m pip install --disable-pip-version-check --require-has
 SPERREN=(-r "$PAKET/requirements.lock")
 [ "$MCP" = 1 ] && SPERREN+=(-r "$PAKET/requirements-mcp.lock")
 [ "$RERANKER" = 1 ] && SPERREN+=(-r "$PAKET/requirements-reranker.lock")
+# gleiche Pakete wie der Reranker: Sperrdatei nur einmal angeben
+[ "$SEMANTIK" = 1 ] && [ "$RERANKER" = 0 ] && SPERREN+=(-r "$PAKET/requirements-semantik.lock")
 
 if [ -n "$QUELLE" ]; then
   ORDNER="$QUELLE"

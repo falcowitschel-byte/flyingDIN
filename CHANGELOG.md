@@ -2,6 +2,103 @@
 <!-- SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH -->
 # Änderungen
 
+## 0.2.7 – 19.12.2026
+
+Das Projekt heißt jetzt flyingAI (bisher flyingDIN). Paketname und Befehl bleiben `dokumentensuche`.
+
+Fragen in Alltagssprache (README „Fragen in Alltagssprache“):
+
+- Fragenbrücke: optionales eigenes Wortfeld je Abschnitt mit Begriffen und Beispielfragen, je Sammlung als JSONL
+  (`fragenbruecke`, `fragenbruecke_gewicht` mit Vorgabe 0,5, `fragenbruecke_bedeutung`), abschaltbar mit
+  `[bausteine] fragenbruecke`. Fehlende Einträge bleiben leer, veraltete (Prüfwert) werden gemeldet und nicht
+  verwendet. Der Text wird nie angezeigt. Neuer Befehl `dokumentensuche abschnitte` gibt die Abschnitte einer
+  Sammlung als Vorlage aus. Die Texte selbst erzeugt das Paket nicht.
+- Fragewörter und Du-Form („warum“, „bevor“, „dass“, „du“ …) zählen nicht als Suchbegriffe; abschaltbar mit
+  `[bausteine] fragewoerter`.
+- Gelockerte Abfrage als Schalter (`locker_unter`, Vorgabe 0 = aus): Findet die strenge Abfrage (60-%-Regel) weniger
+  Abschnitte, hängt eine gelockerte Abfrage ihre Treffer hinten an. Am BMF-Prüfsatz kostete sie Treffer, daher aus.
+- Cross-Encoder je Sammlung wählbar: `nachsortierung = "allein"` (Vorgabe, wie bisher), `"gemischt"` oder `"aus"`,
+  dazu die Vorgabe unter `[allgemein]`. Gemessen: bei Sachfragen deutlich besser, bei „Welche Norm regelt …“
+  schlechter; für Normsammlungen daher `aus` empfohlen. Die Stufen akku, laptop, pc und max bleiben.
+
+Index: Neue Indizes haben das Feld `fragenbruecke`. Ältere Indizes bleiben lesbar und werden weiter nachgeführt; erst
+die erste Fragenbrücke baut sie einmal neu.
+
+Sicherheit: Office-XML (DOCX, XLSX, PPTX) mit DTD (`<!DOCTYPE`, `<!ENTITY`) wird nicht mehr gelesen, die Datei
+bleibt über den Namen findbar. Office-Dateien enthalten nie eine DTD; so kann auch eine fremde Datei keine Entitäten
+definieren.
+
+Korrigiert:
+
+- Die Tests liefen ohne den Baustein MCP nicht durch (`test_stufen_lesen`).
+- Die Befehlszeile schließt die Datenbank des Stands nach jedem Befehl (Warnung unter Python 3.14).
+
+Die Fassungen 0.1.1 aus drei Prüfrunden mit Eric (Messungen, Korrekturen, Leistungsstufen, KI-Nachsortierung) wurden
+nicht einzeln veröffentlicht. Sie sind hier enthalten:
+
+### Aus den Prüfrunden 1–3 (0.1.1, 14.–16.12.2026)
+
+Neu:
+
+- KI-Nachsortierung (Vorgabe aus, `reranker_ki_stufen`): ein Sprachmodell über `ki_url` benotet die besten
+  20 Abschnitte (0–3); bei gleicher Note bleibt die Reihenfolge des Cross-Encoders. Kaputte Antwort oder KI nicht
+  erreichbar: Reihenfolge ohne KI mit Hinweis, 60 s Pause. Note 0 bei allen Abschnitten: „Keine sichere
+  Fundstelle“. Sammlungen mit `ki = "aus"`/`"lokal"` bleiben geschützt (ihre Abschnitte gehen nicht hinaus).
+- Bedeutungsdienst (`bedeutung_url`) und lokales Modell zusammen: Dienst in den Stufen aus `bedeutung_url_stufen`,
+  sonst und bei Ausfall lokal (Hinweis „nicht erreichbar: lokale Bedeutungssuche“); `bedeutung_url_beide`,
+  `bedeutung_url_schwach_unter`, `bedeutung_url_zeitlimit`. Vektoren des Dienstes liegen jetzt in
+  `bedeutung-netz/` (alte werden einmal umgezogen). Große Vektoren (z. B. 4096) werden in kleineren Blöcken
+  verglichen.
+- `ki_parameter`: Beispiel auf `reasoning_effort = "none"` geändert; `think = false` wirkt bei Ollama über `/v1` nicht.
+
+- Vier Leistungsstufen statt zwei Modi: akku (= sparsam), laptop, pc (= stark) und max. Automatisch nach Netz/Akku,
+  Speicher und Kernen; fest mit `DOKUMENTENSUCHE_MODUS` oder `[allgemein] stufe`. Antworten tragen zusätzlich
+  `stufe`. Die alten Namen gelten weiter.
+- `zusatz reranker` legt neben dem int8-Modell das gekürzte Modell ohne int8 ab (`model_genau.onnx`, rund 125 MB).
+  Die Stufen pc und max nutzen es: kein Quantisierungsrauschen, am Prüfsatz eine Testfrage mehr in den Top-3.
+- Stufe max: zweiter Durchgang (beste reine Wort- und Bedeutungstreffer zusätzlich in die Nachsortierung) und
+  mindestens 10 Treffer.
+- `lesen` nimmt auch Dateinamen (mit oder ohne Endung); ohne Seite liefert es bei langen Dokumenten nur den Anfang,
+  eine Inhaltsübersicht mit Seitenzahlen und einen Hinweis (CLI `--ganz` bzw. Web wie bisher alles).
+- `suchen` meldet unbekannte `dokumentart`/`sammlung` mit den vorhandenen Werten und sucht ohne sie (vorher
+  stillschweigend 0 Treffer); Groß-/Kleinschreibung egal.
+- Bedeutungssuche (abschaltbar, `[bausteine] bedeutung`): findet auch Stellen, die dasselbe mit anderen Worten
+  sagen. Kleines mehrsprachiges Modell (multilingual-e5-small, MIT), lokal, nach Rückfrage geladen
+  (`install.sh --semantik`, `dokumentensuche zusatz bedeutung`); alternativ ein eigener Dienst mit
+  `/embeddings`-Schnittstelle (z. B. Ollama). Wird nur für neue und geänderte Abschnitte gerechnet.
+- Zu jedem Treffer steht, wie er gefunden wurde (Wort, Stammform, Teilwort, Synonym, Titel, Dateiname, über
+  Bedeutung); der Auszug richtet sich nach diesen Begriffen.
+- „Keine passende Stelle gefunden“, wenn nichts passt; mit Reranker auch „Keine sichere Fundstelle“ bei schwachen
+  Treffern.
+- MCP: `suchen` antwortet knapp, mit `ausfuehrlich=true` vollständig; Aktennummern zuerst als Akte mit Ordner und
+  Dateien; optional bis zu vier `umformulierungen`.
+- `max_zeichen_tabelle` und `ausschluss_muster` für große Tabellen und Messdaten.
+- Reranker kleiner und schneller: nach dem Kürzen auf int8 umgerechnet (`zusatz reranker` erneut aufrufen); im
+  starken Modus bis zu 8 Fäden bei der Suche; Abschnitte gleicher Länge werden zusammen bewertet (rund halbe
+  Rechenzeit).
+- Mit Bedeutungssuche und Reranker ordnet der Reranker die besten 20 Abschnitte beider Wege allein; eingefügte
+  Absätze mischt er mit der bisherigen Reihenfolge.
+- „Keine sichere Fundstelle“ auch über die Ähnlichkeit der Bedeutungssuche (`schwach_unter` in `bedeutung.json`),
+  also auch im sparsamen Modus.
+- Der Aufbau erkennt gegliederte Überschriften („4.14.1. …“) je Abschnitt; mit `bedeutung_kapitel = true` gehen sie
+  in die Vektoren ein (Vorgabe aus).
+
+Korrigiert (Prüfrunden):
+
+- Große Dateien wurden nach 400 000 Zeichen still abgeschnitten. Die Grenze liegt jetzt bei 10 Mio. Zeichen (je
+  Tabelle 1 Mio.); jede Kürzung wird mit Datei und Seite gemeldet, in `status` gezählt und am Treffer vermerkt.
+  Nach dem Anheben der Grenze liest der Aufbau gekürzte Dateien neu.
+- Unbekannte oder falsch eingeordnete Einstellungen führen zu einem Hinweis mit Vorschlag statt zum Abbruch.
+- Verwaltungsvorschriften, Gesetze und Förderrichtlinien: als Ausgabe gilt „Stand“ bzw. „zuletzt geändert“.
+- Zusammengesetzte Suchwörter werden nur an sinnvollen Fugen zerlegt („Wärmebrücke“ findet nicht mehr Stellen
+  mit „Rück…“).
+- Lange Fragen und eingefügte Absätze werden auf die aussagekräftigsten Begriffe verdichtet.
+- Bei vielen Treffern im selben Dokument erscheinen trotzdem genug verschiedene Dokumente; die neuere Ausgabe
+  einer Förderrichtlinie steht vor der älteren.
+- E-Mails: Titel ist der Betreff, dazu Absender und Datum.
+- Tabellen werden mit wenig Speicher gelesen; sehr große Tabellenblätter werden bis zur Zeichengrenze gelesen statt
+  übersprungen.
+
 ## 0.1.0 – 14.12.2026
 
 Erste veröffentlichte Fassung.

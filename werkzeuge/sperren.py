@@ -39,7 +39,8 @@ def sperren(quelle, ziel):
         anforderung, _, marker = z.partition(";")
         name, version = (t.strip() for t in anforderung.split("==", 1))
         url = f"https://pypi.org/pypi/{name}/{version}/json"
-        with urllib.request.urlopen(url, timeout=30) as antwort:  # nosec B310 # feste https-Adresse
+        # Begründung nosec B310/nosemgrep: feste https-Adresse von PyPI, nur Name und Version aus der Anforderung
+        with urllib.request.urlopen(url, timeout=30) as antwort:  # nosec B310 # nosemgrep
             daten = json.load(antwort)
         summen = sorted({f["digests"]["sha256"] for f in daten["urls"] if passt(f["filename"])})
         if not summen:

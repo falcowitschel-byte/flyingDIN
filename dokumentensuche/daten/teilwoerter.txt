@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 # Teilwortliste der Dokumentensuche, erzeugt mit werkzeuge/teilwoerter.py
 # 4529 Wörter aus 26 Dokumenten, mindestens 3 Dokumente je Wort
 # Herkunft: 26 frei zugängliche amtliche Texte und Vordrucke (GEG, EnEV, Wärmeschutzverordnungen, BEG-Förderrichtlinien und Merkblätter, Antragsformulare); keine Normen

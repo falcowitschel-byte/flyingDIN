@@ -6,8 +6,9 @@ Dokumentensuche selbst steht unter der GNU Affero General Public License 3.0 ode
 Das Repository enthält keinen fremden Code. Fremde Pakete kommen bei der Installation hinzu (aus PyPI oder aus der
 Wheelhouse des Releases); jede Wheel bringt ihre eigenen Lizenztexte mit (`*.dist-info/licenses`).
 
-Stand: 14.12.2026, erzeugt mit `werkzeuge/drittlizenzen.py` aus den Metadaten einer Installation mit allen
-Bausteinen (`requirements.lock`, `requirements-mcp.lock`, `requirements-reranker.lock`; Linux, Python 3.12). Unter
+Stand: 19.12.2026, erzeugt mit `werkzeuge/drittlizenzen.py` aus den Metadaten einer Installation mit allen
+Bausteinen (`requirements.lock`, `requirements-mcp.lock`, `requirements-reranker.lock`, `requirements-semantik.lock`;
+Linux, Python 3.12). Unter
 Windows kommen `pywin32` (PSF-2.0) und `colorama` (BSD-3-Clause) hinzu.
 
 Welche Pakete zu welchem Baustein gehören:
@@ -17,6 +18,7 @@ Welche Pakete zu welchem Baustein gehören:
 | Kern | `requirements.lock` | tantivy, pypdfium2 |
 | MCP-Server | `requirements-mcp.lock` | mcp und seine Abhängigkeiten (anyio, httpx, pydantic, starlette, uvicorn …) |
 | Reranker | `requirements-reranker.lock` | onnxruntime, tokenizers, numpy, onnx und ihre Abhängigkeiten |
+| Bedeutungssuche | `requirements-semantik.lock` | dieselben Pakete wie der Reranker |
 
 ## Pakete
 
@@ -80,10 +82,11 @@ Welche Pakete zu welchem Baustein gehören:
 | onnxruntime | ONNX Runtime mit Abhängigkeiten | MIT, Drittanteile in `ThirdPartyNotices.txt` des Pakets |
 | tokenizers, hf-xet | Rust-Bibliotheken | Apache-2.0 / MIT |
 
-## Modell (optional, nur nach Zustimmung heruntergeladen)
+## Modelle (optional, nur nach Zustimmung heruntergeladen)
 
 | Modell | Lizenz | Hinweis |
 |---|---|---|
+| intfloat/multilingual-e5-small (ONNX, Revision 614241f6) für die Bedeutungssuche | MIT laut Modellkarte und Lizenzdatei | Wird nach Zustimmung geladen, gegen feste Prüfsummen geprüft und auf dem eigenen Rechner auf 8 Bit verkleinert (onnxruntime). Zum Feintuning gehörte laut Modellkarte auch MS MARCO (Hinweis beim Reranker gilt sinngemäß). Nicht Teil des Pakets; die Suche ist ohne Bedeutungssuche vollständig. |
 | cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 (ONNX, Revision 1427fd65) | Apache-2.0 laut Modellkarte | Trainiert auf mMARCO (maschinelle Übersetzung von MS MARCO). Für MS MARCO gelten Nutzungsbedingungen von Microsoft, die eine nicht kommerzielle Forschungsnutzung vorsehen. Ob sie auf das trainierte Modell durchgreifen, ist rechtlich nicht geklärt. Deshalb ist der Reranker optional, wird nicht mitgeliefert und erst nach ausdrücklicher Zustimmung geladen. Die Suche ist ohne ihn vollständig. |
 
 ## Nicht mitgeliefert, nur angebunden
@@ -93,7 +96,7 @@ Welche Pakete zu welchem Baustein gehören:
 | Tesseract OCR | Apache-2.0 | eigener Prozess, vom Nutzer installiert |
 | pdftotext (Poppler) | GPL-2.0-or-later / GPL-3.0 | eigener Prozess, vom Nutzer installiert |
 | Paperless-ngx | GPL-3.0 | eigener Dienst, Zugriff über seine HTTP-API |
-| Ollama, llama.cpp | MIT | eigener Dienst, OpenAI-kompatible HTTP-API; Modelle mit eigenen Lizenzen |
+| Ollama, llama.cpp | MIT | eigener Dienst, OpenAI-kompatible HTTP-API (auch `/embeddings` für die Bedeutungssuche); Modelle mit eigenen Lizenzen |
 
 ## Eigene Daten und Verfahren
 
@@ -113,7 +116,7 @@ Welche Pakete zu welchem Baustein gehören:
 | PSF-2.0 (typing_extensions, pywin32) | ja | von der FSF als GPL-verträglich eingestuft |
 | FreeType FTL (in pypdfium2) | ja | mit GPLv3 verträglich; zusätzlich alternativ GPL-2.0 |
 | GPL-3.0 mit GCC Runtime Library Exception (numpy-Wheels) | ja | Ausnahme erlaubt die Weitergabe mit beliebig lizenzierten Programmen |
-| Apache-2.0 Modell mit MS-MARCO-Trainingsdaten | offen | siehe Abschnitt Modell; nicht Teil des Pakets |
+| Apache-2.0- und MIT-Modelle mit MS-MARCO-Trainingsdaten | offen | siehe Abschnitt Modelle; nicht Teil des Pakets |
 
 Nicht verträgliche Lizenzen wurden nicht gefunden. Zu prüfen bei jeder Versionsänderung: `werkzeuge/drittlizenzen.py`
 neu laufen lassen und die Tabelle vergleichen.

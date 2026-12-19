@@ -115,7 +115,7 @@ class PaperlessQuelle:
         if not url.startswith(self.sammlung.url + "/"):
             raise ValueError("Paperless-Antwort verweist auf fremde Adresse")
         anfrage = urllib.request.Request(url, headers=self._kopf())  # noqa: S310 - Adresse aus Konfiguration
-        with self._oeffnen(anfrage, timeout=60) as antwort:  # nosec B310
+        with self._oeffnen(anfrage, timeout=60) as antwort:  # nosec B310 # nur unter der Sammlungsadresse
             return json.loads(antwort.read().decode("utf-8"))
 
     def eintraege(self):

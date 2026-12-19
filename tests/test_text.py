@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Energiefabrik Dresden GmbH
 """Textgewinnung für alle Formate, Abschnitte, Titel und Datum."""
+import io
 import unittest
 import zipfile
 
@@ -25,7 +26,8 @@ class TestFormate(unittest.TestCase):
         p = self.o.datei("a.pdf", hilfe.pdf(["x" * 50, "y" * 50, "z" * 50]))
         i = text.lesen(p, "pdf", 60)
         self.assertEqual(len(i.seiten), 2)
-        self.assertIn("gekürzt", i.fehler)
+        self.assertEqual(i.gekuerzt, "nach Seite 2 von 3")
+        self.assertFalse(i.fehler)
         kaputt = self.o.datei("b.pdf", b"%PDF-1.4 kaputt")
         self.assertIn("PDF nicht lesbar", text.lesen(kaputt, "pdf", 100).fehler)
 
@@ -43,7 +45,7 @@ class TestFormate(unittest.TestCase):
         self.assertEqual(i.ueberschriften, ["Blatt A", "Zwei"])
         p = self.o.datei("a.pptx", hilfe.pptx([["Folie eins", "Text"], ["Folie zwei"]]))
         self.assertEqual(text.lesen(p, "pptx", 1000).seiten, [(1, "Folie eins\nText"), (2, "Folie zwei")])
-        self.assertIn("gekürzt", text.lesen(p, "pptx", 5).fehler)
+        self.assertEqual(text.lesen(p, "pptx", 5).gekuerzt, "nach Folie 1 von 2")
 
     def test_eml_html_mit_anhang(self):
         p = self.o.datei("a.eml", hilfe.eml("Betreff Test", "<p>Hallo <b>Welt</b></p><script>x()</script>",
@@ -74,6 +76,22 @@ class TestFormate(unittest.TestCase):
         with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("word/document.xml", b"0" * (text.ZIP_GLIED_MAX + 1))
         self.assertTrue(text.lesen(p, "docx", 10).fehler)
+
+    def test_xml_mit_dtd_wird_abgelehnt(self):
+        bombe = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;&a;</x>'
+        p = self.o.wurzel / "dtd.docx"
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("word/document.xml", bombe)
+        self.assertIn("DTD", text.lesen(p, "docx", 1000).fehler)
+        p = self.o.wurzel / "dtd.pptx"
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("ppt/slides/slide1.xml", bombe)
+        self.assertIn("DTD", text.lesen(p, "pptx", 1000).fehler)
+        # DOCTYPE über die Grenze zweier Lesestücke hinweg
+        strom = text._StromOhneDtd(io.BytesIO(b"<?xml?><!DOC" + b"TYPE x><x/>"))
+        strom.read(12)
+        with self.assertRaises(text.ElementTree.ParseError):
+            strom.read(12)
 
 
 class TestHilfen(unittest.TestCase):
